@@ -1,0 +1,654 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  Branch,
+  CodeProject,
+  ModelActivity,
+  ModelPublic,
+  ReviewResult,
+  ValidationResult,
+} from '../types.js';
+import type { CodeProjectRepository } from '../repositories/codeProjects.js';
+import type { CodeEventHub } from './events.js';
+import type { ModelRouter } from '../routing/router.js';
+import { AllModelsFailedError } from '../routing/router.js';
+import { isAbortError } from '../providers/errors.js';
+import { BundleStreamTracker, extractJsonValue, parseBundle, type GeneratedBundle } from './parser.js';
+import { buildGenerationMessages, buildRepairMessages, buildReviewMessages } from './prompts.js';
+import { scoreBranch, validateSyntax } from './validator.js';
+import type { WorkspaceManager } from './workspace.js';
+import type { SandboxManager } from './sandbox.js';
+
+const MAX_ACTIVITY = 40;
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function titleFromBrief(brief: string): string {
+  return brief.replace(/\s+/g, ' ').trim().slice(0, 74) || 'Новый проект';
+}
+
+function publicModel(model: ModelPublic) {
+  return {
+    id: model.id,
+    label: model.label,
+    provider: model.provider,
+    color: model.color,
+    demo: Boolean(model.demo),
+    contextWindow: model.contextWindow,
+    scores: model.scores,
+  };
+}
+
+export class CodeDirector {
+  private readonly repo: CodeProjectRepository;
+  private readonly router: ModelRouter;
+  private readonly workspace: WorkspaceManager;
+  private readonly sandbox: SandboxManager;
+  private readonly hub: CodeEventHub;
+  private readonly controllers = new Map<string, AbortController>();
+
+  constructor(deps: {
+    repo: CodeProjectRepository;
+    router: ModelRouter;
+    workspace: WorkspaceManager;
+    sandbox: SandboxManager;
+    hub: CodeEventHub;
+  }) {
+    this.repo = deps.repo;
+    this.router = deps.router;
+    this.workspace = deps.workspace;
+    this.sandbox = deps.sandbox;
+    this.hub = deps.hub;
+  }
+
+  async create(userId: string, brief: string): Promise<CodeProject> {
+    const selectionStarted = performance.now();
+    const classification = this.router.classify(brief);
+    const team = this.router.selectTeam('code', 3, { estimatedTokens: classification.estimatedTokens });
+    if (team.length < 2) {
+      throw new Error(
+        'Для Code Mode нужны минимум 2 доступные модели. Добавьте второй провайдер/ключ или включите MOCK_PROVIDER.',
+      );
+    }
+    const reviewer = this.router.selectReviewer(
+      'reasoning',
+      team.map((model) => model.id),
+      classification.estimatedTokens,
+    );
+    const selectionMs = Math.round(performance.now() - selectionStarted);
+
+    const createdAt = now();
+    const projectId = randomUUID();
+    const project: CodeProject = {
+      id: projectId,
+      userId,
+      title: titleFromBrief(brief),
+      brief,
+      status: 'planning',
+      phase: 'Режиссёр собирает команду',
+      task: classification.task,
+      classificationConfidence: classification.confidence,
+      selectedBranchId: null,
+      branches: team.map((model) => ({ ...this.newBranch(model, createdAt), projectId })),
+      events: [],
+      createdAt,
+      updatedAt: createdAt,
+      totalOutputTokens: 0,
+      error: null,
+      sandbox: { status: 'idle' },
+    };
+    await this.repo.create(project);
+
+    const controller = new AbortController();
+    this.controllers.set(project.id, controller);
+
+    this.hub.publish(project.id, 'project', { project });
+    this.hub.publish(project.id, 'team', {
+      models: team.map(publicModel),
+      reviewer: reviewer ? publicModel(reviewer) : null,
+      task: classification.task,
+      confidence: classification.confidence,
+      classificationReason: classification.reason,
+      classificationLatencyMs: classification.latencyMs,
+      selectionMs,
+    });
+
+    setImmediate(() => {
+      void this.run(project, team, reviewer, controller);
+    });
+
+    return project;
+  }
+
+  cancel(userId: string, projectId: string): boolean {
+    // Ownership is checked by the route before this call.
+    void userId;
+    const controller = this.controllers.get(projectId);
+    if (!controller) return false;
+    controller.abort();
+    return true;
+  }
+
+  isRunning(projectId: string): boolean {
+    return this.controllers.has(projectId);
+  }
+
+  shutdown(): void {
+    for (const controller of this.controllers.values()) controller.abort();
+    this.controllers.clear();
+  }
+
+  private newBranch(model: ModelPublic, timestamp: string): Branch {
+    return {
+      id: randomUUID(),
+      projectId: '',
+      modelId: model.id,
+      modelLabel: model.label,
+      modelColor: model.color,
+      status: 'queued',
+      detail: 'ждёт старта',
+      files: [],
+      entry: 'index.html',
+      kind: 'static',
+      score: 0,
+      review: null,
+      validation: null,
+      usage: { outputTokens: 0, inputTokens: 0 },
+      tokens: 0,
+      activeFile: null,
+      activeLine: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      error: null,
+      repairRound: 0,
+      activity: [],
+    };
+  }
+
+  private record(branch: Branch, phase: string, text: string, tone: ModelActivity['tone'] = 'neutral'): ModelActivity {
+    const activity: ModelActivity = {
+      id: randomUUID(),
+      at: now(),
+      phase,
+      text,
+      file: branch.activeFile ?? undefined,
+      line: branch.activeLine ?? undefined,
+      tone,
+    };
+    branch.activity.push(activity);
+    if (branch.activity.length > MAX_ACTIVITY) branch.activity.splice(0, branch.activity.length - MAX_ACTIVITY);
+    this.hub.publish(branch.projectId, 'activity', { branchId: branch.id, activity });
+    return activity;
+  }
+
+  private publishStatus(branch: Branch): void {
+    branch.updatedAt = now();
+    this.hub.publish(branch.projectId, 'branch.status', {
+      branchId: branch.id,
+      status: branch.status,
+      detail: branch.detail,
+      modelId: branch.modelId,
+      modelLabel: branch.modelLabel,
+      modelColor: branch.modelColor,
+      activeFile: branch.activeFile,
+      activeLine: branch.activeLine,
+      tokens: branch.tokens,
+      usage: branch.usage,
+      repairRound: branch.repairRound,
+    });
+  }
+
+  private async persist(project: CodeProject): Promise<void> {
+    project.updatedAt = now();
+    await this.repo.replace(project);
+  }
+
+  private phase(project: CodeProject, phase: string): void {
+    project.phase = phase;
+    project.updatedAt = now();
+    this.hub.publish(project.id, 'phase', { phase, status: project.status });
+  }
+
+  private async run(
+    project: CodeProject,
+    team: ModelPublic[],
+    reviewer: ModelPublic | null,
+    controller: AbortController,
+  ): Promise<void> {
+    try {
+      project.status = 'generating';
+      project.phase = `${team.length} модели пишут в изолированных ветках`;
+      this.hub.publish(project.id, 'project.status', { status: project.status, phase: project.phase });
+      await this.persist(project);
+
+      let completed = 0;
+      await Promise.all(
+        project.branches.map(async (branch) => {
+          branch.projectId = project.id;
+          await this.runBranch(project, branch, reviewer, controller);
+          completed += 1;
+          project.totalOutputTokens = project.branches.reduce((sum, entry) => sum + entry.usage.outputTokens, 0);
+          if (!controller.signal.aborted) {
+            this.phase(project, `${completed} из ${project.branches.length} веток завершили проверку`);
+          }
+          await this.persist(project);
+        }),
+      );
+
+      if (controller.signal.aborted) {
+        project.status = 'cancelled';
+        project.phase = 'Остановлено пользователем';
+        for (const branch of project.branches) {
+          if (branch.status !== 'ready' && branch.status !== 'failed') {
+            branch.status = 'failed';
+            branch.error = 'Остановлено пользователем';
+          }
+        }
+        await this.persist(project);
+        this.hub.publish(project.id, 'cancelled', {});
+        return;
+      }
+
+      const scored = [...project.branches].sort((a, b) => b.score - a.score);
+      const eligible = scored.filter((branch) => branch.validation?.ok && !branch.error && branch.files.length > 0);
+      const best = eligible[0] ?? scored.find((branch) => branch.files.length > 0) ?? null;
+      if (!best) {
+        project.status = 'failed';
+        project.phase = 'Ни одна ветка не дала результата';
+        project.error = 'Все модели завершились ошибкой. Проверьте лимиты и ключи и попробуйте снова.';
+        await this.persist(project);
+        this.hub.publish(project.id, 'error', { message: project.error });
+        this.hub.publish(project.id, 'done', { projectId: project.id });
+        return;
+      }
+
+      best.status = 'selected';
+      project.selectedBranchId = best.id;
+      const allValid = Boolean(best.validation?.ok) && !best.error;
+      project.status = allValid ? 'done' : 'failed';
+      project.phase = allValid ? 'Лучшая ветка выбрана' : 'Выбрана лучшая из невалидных веток';
+      project.error = allValid ? null : 'Ни одна ветка не прошла все проверки — показана лучшая, с диагностикой.';
+      await this.persist(project);
+
+      this.hub.publish(project.id, 'selected', {
+        branchId: best.id,
+        score: best.score,
+        valid: allValid,
+        reason: allValid
+          ? `Валидация пройдена; ревью ${best.review?.score ?? '—'}/100; ${best.kind === 'node' ? (this.sandbox.enabled ? 'сервер поднялся в sandbox' : 'runtime не проверялся (sandbox отключён)') : 'статические проверки и ревью'}.`
+          : 'Не все проверки пройдены, показана ветка с максимальным score.',
+        comparison: scored.map((branch) => ({
+          branchId: branch.id,
+          model: branch.modelLabel,
+          score: branch.score,
+          valid: Boolean(branch.validation?.ok),
+          review: branch.review?.score ?? null,
+          files: branch.files.length,
+          tokens: branch.usage.outputTokens,
+        })),
+      });
+      if (!allValid) this.hub.publish(project.id, 'error', { message: project.error });
+      this.hub.publish(project.id, 'done', { projectId: project.id });
+    } catch (error) {
+      console.error('[director] project failed', error);
+      project.status = controller.signal.aborted ? 'cancelled' : 'failed';
+      project.phase = controller.signal.aborted ? 'Остановлено пользователем' : 'Ошибка режиссёра';
+      project.error = controller.signal.aborted
+        ? null
+        : error instanceof Error
+          ? error.message
+          : 'Неизвестная ошибка режиссёра';
+      await this.persist(project).catch(() => undefined);
+      if (!controller.signal.aborted) {
+        this.hub.publish(project.id, 'error', { message: project.error });
+      }
+      this.hub.publish(project.id, 'done', { projectId: project.id });
+    } finally {
+      this.controllers.delete(project.id);
+    }
+  }
+
+  private async runBranch(
+    project: CodeProject,
+    branch: Branch,
+    reviewer: ModelPublic | null,
+    controller: AbortController,
+  ): Promise<void> {
+    branch.projectId = project.id;
+    branch.status = 'writing';
+    branch.detail = 'подключается к модели';
+    this.publishStatus(branch);
+    try {
+      let raw = await this.streamBranch(
+        project,
+        branch,
+        buildGenerationMessages(project.brief, branch.modelLabel, 'assigned branch'),
+        controller.signal,
+        'пишет проект',
+      );
+      let parsed = parseBundle(raw);
+      const parseProblems: string[] = [];
+      if (!parsed.ok) {
+        parseProblems.push(`невалидный формат бандла: ${parsed.error}`);
+        this.record(branch, 'parse', `Формат нарушен: ${parsed.error}`, 'error');
+      }
+
+      if (!parsed.ok && branch.repairRound < 1) {
+        branch.repairRound = 1;
+        branch.status = 'repairing';
+        branch.detail = 'исправляет формат ответа';
+        this.publishStatus(branch);
+        this.record(branch, 'repair', 'Перегенерирую бандл после ошибки формата', 'warn');
+        raw = await this.streamBranch(
+          project,
+          branch,
+          buildRepairMessages(project.brief, branch, parseProblems, branch.modelLabel),
+          controller.signal,
+          'исправляет ответ',
+        );
+        parsed = parseBundle(raw);
+      }
+      if (!parsed.ok) throw new Error(parsed.error);
+
+      await this.applyBundle(project, branch, parsed.bundle);
+      let validation = await this.validate(project, branch, controller.signal);
+      branch.validation = validation;
+      branch.score = scoreBranch(branch);
+      let review = await this.reviewBranch(project, branch, reviewer, controller.signal);
+      branch.review = review;
+
+      const needsRepair =
+        branch.repairRound < 1 &&
+        (!validation.ok || (review.bugs.length > 0 && review.score < 82));
+      if (needsRepair) {
+        branch.repairRound = 1;
+        branch.status = 'repairing';
+        branch.detail = 'исправляет баги после ревью';
+        this.publishStatus(branch);
+        const problems = [
+          ...validation.errors,
+          ...review.bugs,
+          ...(validation.warnings.length ? validation.warnings.slice(0, 2) : []),
+        ];
+        this.record(
+          branch,
+          'repair',
+          problems.length ? `Доработка: ${problems[0]?.slice(0, 120)}` : 'Доработка после ревью',
+          'warn',
+        );
+        raw = await this.streamBranch(
+          project,
+          branch,
+          buildRepairMessages(project.brief, branch, problems, branch.modelLabel),
+          controller.signal,
+          'исправляет баги',
+        );
+        const reparsed = parseBundle(raw);
+        if (!reparsed.ok) throw new Error(`Повторная генерация не прошла парсинг: ${reparsed.error}`);
+        await this.applyBundle(project, branch, reparsed.bundle);
+        validation = await this.validate(project, branch, controller.signal);
+        branch.validation = validation;
+        review = await this.reviewBranch(project, branch, reviewer, controller.signal);
+        branch.review = review;
+      }
+
+      branch.score = scoreBranch(branch);
+      branch.status = 'ready';
+      branch.detail = validation.ok
+        ? `готово · score ${branch.score} · ${branch.files.length} файлов`
+        : `готово с ошибками · ${validation.errors.length} проблем`;
+      this.record(
+        branch,
+        'ready',
+        validation.ok ? `Ветка прошла проверку (score ${branch.score})` : `Остались проблемы: ${validation.errors[0] ?? 'см. диагностику'}`,
+        validation.ok ? 'success' : 'warn',
+      );
+      branch.updatedAt = now();
+      this.publishStatus(branch);
+      this.hub.publish(project.id, 'branch.complete', { branch });
+    } catch (error) {
+      if (controller.signal.aborted || isAbortError(error)) {
+        branch.status = 'failed';
+        branch.detail = 'остановлено';
+        branch.error = 'Остановлено пользователем';
+      } else {
+        branch.status = 'failed';
+        branch.detail = 'ошибка';
+        branch.error =
+          error instanceof AllModelsFailedError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : 'Неизвестная ошибка';
+        this.record(branch, 'error', branch.error.slice(0, 280), 'error');
+      }
+      branch.updatedAt = now();
+      this.publishStatus(branch);
+      this.hub.publish(project.id, 'branch.complete', { branch });
+      this.record(branch, 'failed', branch.detail, 'error');
+    }
+  }
+
+  private async streamBranch(
+    project: CodeProject,
+    branch: Branch,
+    messages: ReturnType<typeof buildGenerationMessages>,
+    signal: AbortSignal,
+    label: string,
+  ): Promise<string> {
+    let raw = '';
+    const tracker = new BundleStreamTracker();
+    let lastFile: string | null = null;
+    let lastPublish = 0;
+    branch.status = 'writing';
+    branch.detail = label;
+    this.publishStatus(branch);
+    this.record(branch, 'write', `Начала ${label}`, 'info');
+
+    for await (const event of this.router.stream({
+      messages,
+      purpose: 'code',
+      task: 'code',
+      preferredModelId: branch.modelId,
+      signal,
+      maxTokens: 8_192,
+      temperature: 0.42,
+      maxAttempts: 3,
+    })) {
+      if (event.type === 'route') {
+        branch.modelId = event.model.id;
+        branch.modelLabel = event.model.label;
+        branch.modelColor = event.model.color;
+        if (event.attempt > 0) {
+          this.record(branch, 'fallback', `Подключена ${event.model.label} после сбоя предыдущей модели`, 'warn');
+        } else {
+          this.record(branch, 'connect', `${event.model.label} пишет ветку`, 'info');
+        }
+        this.publishStatus(branch);
+      } else if (event.type === 'warning') {
+        this.record(branch, 'quota', `${event.modelLabel}: ${event.message.slice(0, 160)}`, 'warn');
+        branch.detail = 'переключается на резервную модель';
+        this.publishStatus(branch);
+      } else if (event.type === 'reset') {
+        raw = '';
+        tracker.reset();
+        branch.tokens = 0;
+        branch.activeFile = null;
+        branch.activeLine = null;
+        this.record(branch, 'reset', 'Перегенерация ветки с чистого листа', 'warn');
+      } else if (event.type === 'delta' && event.content) {
+        raw += event.content;
+        const snapshot = tracker.append(event.content);
+        branch.tokens = snapshot.tokens;
+        branch.activeFile = snapshot.file;
+        branch.activeLine = snapshot.line;
+        branch.detail = snapshot.file ? `пишет ${snapshot.file} · строка ${snapshot.line}` : 'формирует структуру проекта';
+        if (snapshot.file && snapshot.file !== lastFile) {
+          lastFile = snapshot.file;
+          this.record(branch, 'file', `Начала файл ${snapshot.file}`, 'info');
+        }
+        const timestamp = Date.now();
+        if (timestamp - lastPublish > 280) {
+          lastPublish = timestamp;
+          this.publishStatus(branch);
+        }
+      } else if (event.type === 'usage') {
+        branch.usage.outputTokens = Math.max(branch.usage.outputTokens, event.outputTokens ?? 0);
+        branch.usage.inputTokens = Math.max(branch.usage.inputTokens, event.inputTokens ?? 0);
+      } else if (event.type === 'done') {
+        branch.usage = event.usage;
+        branch.modelId = event.modelId;
+        branch.modelLabel = event.modelLabel;
+        branch.modelColor = event.modelColor;
+        branch.tokens = Math.max(branch.tokens, event.usage.outputTokens || branch.tokens);
+        branch.detail = 'бандл получен, применяю файлы';
+        this.record(branch, 'received', `Ответ завершён · ${event.usage.outputTokens} токенов`, 'success');
+        this.publishStatus(branch);
+      }
+    }
+    if (!raw.trim()) throw new Error('Модель вернула пустой ответ');
+    return raw;
+  }
+
+  private async applyBundle(project: CodeProject, branch: Branch, bundle: GeneratedBundle): Promise<void> {
+    branch.files = bundle.files;
+    branch.entry = bundle.entry;
+    branch.kind = bundle.kind;
+    branch.activeFile = null;
+    branch.activeLine = null;
+    await this.workspace.writeBundle(project.id, branch.id, bundle.files);
+    this.hub.publish(project.id, 'files', {
+      branchId: branch.id,
+      files: bundle.files.map((file) => ({
+        path: file.path,
+        additions: file.additions,
+        deletions: file.deletions,
+      })),
+      entry: bundle.entry,
+      kind: bundle.kind,
+    });
+    for (const file of bundle.files) {
+      this.record(branch, 'diff', `${file.path} +${file.additions}`, 'neutral');
+    }
+    branch.detail = `${bundle.files.length} файлов записаны в ветку`;
+    this.publishStatus(branch);
+  }
+
+  private async validate(
+    project: CodeProject,
+    branch: Branch,
+    signal: AbortSignal,
+  ): Promise<ValidationResult> {
+    branch.status = 'validating';
+    branch.detail = 'проверяет синтаксис и ассеты';
+    this.publishStatus(branch);
+    const validation = await validateSyntax(
+      { kind: branch.kind, entry: branch.entry, files: branch.files },
+      this.workspace.branchDir(project.id, branch.id),
+    );
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    if (branch.kind === 'node' && !this.sandbox.enabled) {
+      // Honest skip: no runtime claim is made and the branch is not penalised.
+      this.record(branch, 'runtime', 'Runtime-проверка пропущена: серверная песочница отключена на этом деплое', 'warn');
+    } else if (branch.kind === 'node') {
+      branch.detail = 'поднимает сервер в изолированной песочнице';
+      this.publishStatus(branch);
+      const smoke = await this.sandbox.smokeTest(project.id, { ...branch, kind: branch.kind, entry: branch.entry });
+      validation.checks.push({ name: 'runtime', ok: smoke.ok, detail: smoke.detail });
+      this.record(
+        branch,
+        'runtime',
+        smoke.ok ? `Sandbox: ${smoke.detail}` : `Sandbox не поднялся: ${smoke.detail}`,
+        smoke.ok ? 'success' : 'error',
+      );
+      if (!smoke.ok) {
+        validation.ok = false;
+        validation.errors.push(`Runtime: ${smoke.detail}`);
+      }
+    }
+    branch.validation = validation;
+    this.hub.publish(project.id, 'validation', { branchId: branch.id, validation });
+    this.record(
+      branch,
+      'validation',
+      validation.ok
+        ? `Проверки пройдены (${validation.checks.length})`
+        : `Найдены проблемы: ${validation.errors.slice(0, 2).join('; ')}`,
+      validation.ok ? 'success' : 'warn',
+    );
+    return validation;
+  }
+
+  private async reviewBranch(
+    project: CodeProject,
+    branch: Branch,
+    reviewer: ModelPublic | null,
+    signal: AbortSignal,
+  ): Promise<ReviewResult> {
+    branch.status = 'reviewing';
+    branch.detail = reviewer ? `ревью: ${reviewer.label}` : 'ревью недоступно';
+    this.publishStatus(branch);
+    if (!reviewer) {
+      return {
+        score: 55,
+        summary: 'Отдельная модель-ревьюер не была доступна; ветка оценена только статическими проверками.',
+        bugs: [],
+        suggestions: [],
+        reviewerModel: 'n/a',
+      };
+    }
+    try {
+      const result = await this.router.complete({
+        messages: buildReviewMessages(project.brief, branch),
+        purpose: 'review',
+        task: 'reasoning',
+        preferredModelId: reviewer.id,
+        signal,
+        maxTokens: 2_000,
+        temperature: 0.1,
+        maxAttempts: 2,
+      });
+      const parsed = extractJsonValue(result.text) as
+        | { score?: unknown; summary?: unknown; bugs?: unknown; suggestions?: unknown }
+        | null;
+      if (!parsed) throw new Error('ревьюер вернул не-JSON');
+      const bugs = Array.isArray(parsed.bugs)
+        ? parsed.bugs.filter((bug): bug is string => typeof bug === 'string').slice(0, 8)
+        : [];
+      const suggestions = Array.isArray(parsed.suggestions)
+        ? parsed.suggestions.filter((item): item is string => typeof item === 'string').slice(0, 8)
+        : [];
+      const scoreValue = typeof parsed.score === 'number' ? parsed.score : Number(parsed.score);
+      const review: ReviewResult = {
+        score: Number.isFinite(scoreValue) ? Math.max(0, Math.min(100, Math.round(scoreValue))) : 60,
+        summary: typeof parsed.summary === 'string' ? parsed.summary.slice(0, 600) : 'Ревью получено',
+        bugs,
+        suggestions,
+        reviewerModel: result.model.label,
+        raw: result.text.slice(0, 4_000),
+      };
+      this.hub.publish(project.id, 'review', { branchId: branch.id, review });
+      this.record(
+        branch,
+        'review',
+        `Ревью ${review.score}/100 · ${bugs.length ? `${bugs.length} баг(ов)` : 'багов не найдено'}`,
+        bugs.length ? 'warn' : 'success',
+      );
+      return review;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      const review: ReviewResult = {
+        score: 55,
+        summary: `Ревьюер недоступен: ${error instanceof Error ? error.message.slice(0, 180) : 'ошибка'}`,
+        bugs: [],
+        suggestions: [],
+        reviewerModel: reviewer.label,
+      };
+      this.record(branch, 'review', review.summary, 'warn');
+      this.hub.publish(project.id, 'review', { branchId: branch.id, review });
+      return review;
+    }
+  }
+}

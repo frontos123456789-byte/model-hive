@@ -1,0 +1,314 @@
+import type { ModelDefinition, ProviderStreamEvent } from '../types.js';
+import type { LlmRequest, ModelProvider } from './types.js';
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      },
+      { once: true },
+    );
+  });
+
+function latestUser(messages: LlmRequest['messages']): string {
+  return [...messages].reverse().find((message) => message.role === 'user')?.content ?? '';
+}
+
+function titleFromPrompt(prompt: string): string {
+  const clean = prompt
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean.slice(0, 72) || 'Untitled orbit';
+}
+
+interface DemoPalette {
+  bg: string;
+  panel: string;
+  ink: string;
+  muted: string;
+  accent: string;
+  accent2: string;
+  name: string;
+  headline: string;
+  subline: string;
+}
+
+const PALETTES: Record<string, DemoPalette> = {
+  'demo-atelier': {
+    bg: '#080b09',
+    panel: '#101710',
+    ink: '#f0f7e8',
+    muted: '#93a48d',
+    accent: '#c8ff4d',
+    accent2: '#7ef0b0',
+    name: 'ATELIER',
+    headline: 'A quieter kind of orbit.',
+    subline: 'A tiny interactive canvas, streamed live by ModelHive’s local demo engine.',
+  },
+  'demo-sprinter': {
+    bg: '#050b11',
+    panel: '#0b1620',
+    ink: '#ecf8ff',
+    muted: '#84a0b2',
+    accent: '#4de7ff',
+    accent2: '#8a9dff',
+    name: 'SPRINTER',
+    headline: 'Fast ideas leave a trace.',
+    subline: 'A tiny interactive canvas, streamed live by ModelHive’s local demo engine.',
+  },
+  'demo-critic': {
+    bg: '#0b080f',
+    panel: '#151020',
+    ink: '#f6efff',
+    muted: '#a295b8',
+    accent: '#c6a6ff',
+    accent2: '#ff8ac8',
+    name: 'CRITIC',
+    headline: 'Every branch earns its light.',
+    subline: 'A tiny interactive canvas, streamed live by ModelHive’s local demo engine.',
+  },
+};
+
+function buildDemoApp(prompt: string, palette: DemoPalette): { files: Array<{ path: string; content: string }>; entry: string; kind: 'static' } {
+  const title = titleFromPrompt(prompt).replace(/[<>&"]/g, '');
+  const html = `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${title}</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="orbit" aria-label="Interactive particle canvas"></canvas>
+  <div class="grain"></div>
+  <header class="bar">
+    <div class="brand"><span class="mark"></span>${palette.name}<small>demo build</small></div>
+    <div class="badge">LOCAL DEMO PROVIDER</div>
+  </header>
+  <main class="hero">
+    <p class="eyebrow">A live canvas experiment</p>
+    <h1>${palette.headline}</h1>
+    <p class="lede">${palette.subline}</p>
+    <div class="controls">
+      <button id="burst">Release a burst</button>
+      <span class="hint">Move the pointer to bend the field</span>
+    </div>
+    <div class="score"><span id="count">0</span><small>orbits sparked</small></div>
+  </main>
+  <footer class="foot"><span>Brief captured: ${title}</span><span>HTML · CSS · Canvas JS</span></footer>
+  <script src="app.js"></script>
+</body>
+</html>
+`;
+  const css = `:root{
+  --bg:${palette.bg};--panel:${palette.panel};--ink:${palette.ink};--muted:${palette.muted};
+  --accent:${palette.accent};--accent2:${palette.accent2};
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,sans-serif}
+body{overflow-x:hidden}
+#orbit{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+.grain{position:fixed;inset:0;pointer-events:none;z-index:1;opacity:.16;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.45'/%3E%3C/svg%3E")}
+.bar{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:24px 32px;border-bottom:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.16em;font-size:12px}
+.mark{width:11px;height:11px;border-radius:3px;background:var(--accent);box-shadow:0 0 22px var(--accent)}
+.brand small{font-weight:500;letter-spacing:.04em;color:var(--muted);margin-left:4px;text-transform:lowercase}
+.badge{font-size:9px;letter-spacing:.14em;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);padding:7px 10px;border-radius:999px}
+.hero{position:relative;z-index:2;padding:clamp(48px,10vh,120px) clamp(24px,7vw,112px);max-width:980px}
+.eyebrow{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin:0 0 22px}
+h1{font-size:clamp(46px,8vw,104px);line-height:.92;letter-spacing:-.055em;margin:0;max-width:900px;font-weight:650}
+.lede{max-width:470px;color:var(--muted);font-size:16px;line-height:1.7;margin:28px 0 0}
+.controls{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:36px}
+button{appearance:none;border:0;background:var(--accent);color:${palette.bg};font:inherit;font-weight:700;font-size:13px;padding:14px 20px;border-radius:8px;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease}
+button:hover{transform:translateY(-2px);box-shadow:0 10px 40px color-mix(in srgb,var(--accent) 35%,transparent)}
+.hint{font-size:12px;color:var(--muted)}
+.score{display:flex;align-items:flex-end;gap:12px;margin-top:70px}
+.score span{font-size:clamp(42px,7vw,84px);line-height:.8;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.score small{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);padding-bottom:8px}
+.foot{position:fixed;z-index:2;bottom:0;left:0;right:0;display:flex;justify-content:space-between;gap:20px;padding:18px 32px;color:var(--muted);font-size:10px;letter-spacing:.08em;text-transform:uppercase;border-top:1px solid color-mix(in srgb,var(--ink) 8%,transparent);background:color-mix(in srgb,var(--bg) 74%,transparent);backdrop-filter:blur(14px)}
+@media(max-width:700px){.bar{padding:18px}.hero{padding-top:64px}.foot{position:relative;flex-direction:column}.badge{display:none}}
+`;
+  const js = `const canvas = document.getElementById('orbit');
+const ctx = canvas.getContext('2d');
+const countEl = document.getElementById('count');
+let W = 0, H = 0, dpr = 1;
+let pointer = { x: innerWidth / 2, y: innerHeight / 2, down: false };
+let count = 0;
+const palette = ['${palette.accent}', '${palette.accent2}', '${palette.ink}'];
+const particles = [];
+
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function makeParticle(burst = false) {
+  const angle = Math.random() * Math.PI * 2;
+  const speed = burst ? 0.9 + Math.random() * 3.2 : 0.12 + Math.random() * 0.45;
+  return {
+    x: burst ? W / 2 : Math.random() * W,
+    y: burst ? H / 2 : Math.random() * H,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    r: Math.random() * 2.2 + 0.6,
+    life: burst ? 1 : 0.5 + Math.random() * 0.5,
+    color: palette[Math.floor(Math.random() * palette.length)]
+  };
+}
+
+for (let i = 0; i < 90; i++) particles.push(makeParticle(false));
+
+function frame() {
+  ctx.fillStyle = 'rgba(5,8,10,0.17)';
+  ctx.fillRect(0, 0, W, H);
+  if (particles.length < 220 && Math.random() > 0.63) particles.push(makeParticle(false));
+  const p = pointer;
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const pt = particles[i];
+    const dx = p.x - pt.x, dy = p.y - pt.y;
+    const d2 = dx * dx + dy * dy + 800;
+    const force = Math.min(34 / d2, 0.06);
+    pt.vx += dx * force; pt.vy += dy * force;
+    pt.vx *= 0.995; pt.vy *= 0.995;
+    pt.x += pt.vx; pt.y += pt.vy;
+    pt.life -= 0.0015;
+    if (pt.x < -30 || pt.x > W + 30 || pt.y < -30 || pt.y > H + 30 || pt.life < 0) {
+      particles.splice(i, 1); continue;
+    }
+    ctx.beginPath();
+    ctx.globalAlpha = Math.min(1, pt.life + 0.18);
+    ctx.fillStyle = pt.color;
+    ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+
+function burst() {
+  for (let i = 0; i < 42; i++) particles.push(makeParticle(true));
+  count += 42; countEl.textContent = String(count);
+}
+
+addEventListener('resize', resize);
+addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; });
+addEventListener('pointerdown', (e) => { pointer.down = true; pointer.x = e.clientX; pointer.y = e.clientY; burst(); });
+document.getElementById('burst').addEventListener('click', burst);
+resize(); frame();
+`;
+  return {
+    files: [
+      { path: 'index.html', content: html },
+      { path: 'styles.css', content: css },
+      { path: 'app.js', content: js },
+    ],
+    entry: 'index.html',
+    kind: 'static',
+  };
+}
+
+function buildChatAnswer(request: LlmRequest): string {
+  const prompt = latestUser(request.messages);
+  const label = request.model.label;
+  const short = prompt.replace(/\s+/g, ' ').slice(0, 180);
+  return `### ${label} · локальный demo-поток
+
+> ${short || 'Проверка стриминга'}
+
+Этот ответ сгенерирован **встроенным demo-провайдером ModelHive**, чтобы можно было проверить SSE-стриминг, markdown, подсветку кода и переключение моделей без API-ключей. Он не претендует на ответ реальной языковой модели.
+
+**Что уже работает в этом канале:**
+- токены приходят инкрементально, интерфейс не ждёт весь ответ;
+- при \`429/402/5xx\` роутер переключит модель и продолжит поток;
+- история и персональный промпт добавляются в каждый запрос;
+- блок ниже можно скопировать одной кнопкой.
+
+\`\`\`ts
+type Route = {
+  task: 'code' | 'chat' | 'reasoning' | 'long_context' | 'translation';
+  model: string;
+  switches: number;
+};
+
+export function badge(route: Route): string {
+  return route.switches > 0
+    ? \`\${route.model} · fallback ×\${route.switches}\`
+    : route.model;
+}
+\`\`\`
+
+Подключите настоящий бесплатный ключ в \`.env\` и выключите \`MOCK_PROVIDER\`, чтобы этот же интерфейс отвечал через OpenRouter, Groq, Cerebras или Google AI Studio.`;
+}
+
+function buildReview(request: LlmRequest): string {
+  const model = request.model;
+  const bonus = model.id.includes('critic') ? 3 : 1;
+  return JSON.stringify({
+    score: 82 + bonus,
+    summary: 'Демо-ревью: структура файлов корректна, интерактивность изолирована, обязательные элементы на месте.',
+    bugs: [],
+    suggestions: [
+      'Добавьте prefers-reduced-motion для canvas-анимации.',
+      'Проверьте контраст текста в светлых темах.',
+    ],
+  });
+}
+
+function buildCodeBundle(request: LlmRequest): string {
+  const prompt = latestUser(request.messages);
+  const palette = PALETTES[request.model.id] ?? PALETTES['demo-atelier']!;
+  const bundle = buildDemoApp(prompt, palette);
+  return JSON.stringify({
+    name: titleFromPrompt(prompt),
+    kind: bundle.kind,
+    entry: bundle.entry,
+    notes: `Demo bundle from ${request.model.label}.`,
+    files: bundle.files,
+  });
+}
+
+export class MockProvider implements ModelProvider {
+  readonly id = 'mock' as const;
+  readonly label = 'Local demo';
+  readonly configured = true;
+
+  async *stream(request: LlmRequest): AsyncGenerator<ProviderStreamEvent> {
+    let text: string;
+    if (request.purpose === 'code' || request.purpose === 'repair') {
+      text = buildCodeBundle(request);
+    } else if (request.purpose === 'review') {
+      text = buildReview(request);
+    } else {
+      text = buildChatAnswer(request);
+    }
+
+    const chunkSize = request.purpose === 'code' ? 46 : 24;
+    let produced = 0;
+    for (let offset = 0; offset < text.length; offset += chunkSize) {
+      await sleep(request.purpose === 'code' ? 9 : 13, request.signal);
+      const content = text.slice(offset, offset + chunkSize);
+      produced += content.length;
+      yield { type: 'delta', content };
+    }
+    yield {
+      type: 'usage',
+      usage: {
+        inputTokens: Math.ceil(request.messages.reduce((sum, message) => sum + message.content.length, 0) / 4),
+        outputTokens: Math.ceil(produced / 4),
+      },
+    };
+    yield { type: 'finish', finishReason: 'stop' };
+  }
+}

@@ -1,0 +1,219 @@
+export type ProviderId = 'openrouter' | 'groq' | 'cerebras' | 'google' | 'mock';
+export type TaskKind = 'code' | 'chat' | 'reasoning' | 'long_context' | 'translation';
+
+export interface ModelLimits {
+  /** Requests per rolling one-minute window. */
+  rpm: number;
+  /** Requests per UTC day. */
+  rpd: number;
+}
+
+export interface ModelDefinition {
+  id: string;
+  label: string;
+  provider: ProviderId;
+  upstreamModel: string;
+  description: string;
+  contextWindow: number;
+  maxOutput: number;
+  tags: TaskKind[];
+  /** 0..100 quality estimate per task, used by the router. */
+  scores: Record<TaskKind, number>;
+  speed: number;
+  limits: ModelLimits;
+  color: string;
+  free: boolean;
+  demo?: boolean;
+}
+
+export interface ModelPublic extends ModelDefinition {
+  providerConfigured: boolean;
+  quota: {
+    minuteUsed: number;
+    minuteLimit: number;
+    minuteResetsAt: string;
+    dayUsed: number;
+    dayLimit: number;
+    dayResetsAt: string;
+  };
+  health: 'ready' | 'cooling' | 'limited' | 'unconfigured' | 'disabled';
+  cooldownUntil: string | null;
+  lastError: string | null;
+  lastUsedAt: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  createdAt: string;
+  modelId?: string;
+  modelLabel?: string;
+  stopped?: boolean;
+  error?: string;
+  route?: MessageRoute;
+}
+
+export interface MessageRoute {
+  task: TaskKind;
+  confidence: number;
+  modelId: string;
+  switches: number;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}
+
+export interface ChatSession {
+  id: string;
+  userId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessage[];
+}
+
+export interface ChatSessionSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  lastSnippet: string;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  stylePrompt: string;
+  theme: 'dark' | 'light';
+  mcp: McpBinding[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface McpBinding {
+  connectorId: string;
+  enabled: boolean;
+  connectedAt: string;
+  config?: Record<string, string>;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface BranchFile {
+  path: string;
+  content: string;
+  additions: number;
+  deletions: number;
+}
+
+export type BranchStatus = 'queued' | 'writing' | 'validating' | 'reviewing' | 'repairing' | 'ready' | 'failed' | 'selected';
+
+export interface ModelActivity {
+  id: string;
+  at: string;
+  phase: string;
+  text: string;
+  file?: string;
+  line?: number;
+  tone?: 'neutral' | 'success' | 'warn' | 'error' | 'info';
+}
+
+export interface Branch {
+  id: string;
+  projectId: string;
+  modelId: string;
+  modelLabel: string;
+  modelColor: string;
+  status: BranchStatus;
+  detail: string;
+  files: BranchFile[];
+  entry: string;
+  kind: 'static' | 'node';
+  score: number;
+  review: ReviewResult | null;
+  validation: ValidationResult | null;
+  usage: { outputTokens: number; inputTokens: number };
+  tokens: number;
+  activeFile: string | null;
+  activeLine: number | null;
+  createdAt: string;
+  updatedAt: string;
+  error: string | null;
+  repairRound: number;
+  activity: ModelActivity[];
+}
+
+export interface ReviewResult {
+  score: number;
+  summary: string;
+  bugs: string[];
+  suggestions: string[];
+  reviewerModel: string;
+  raw?: string;
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  checks: { name: string; ok: boolean; detail: string }[];
+}
+
+export interface CodeProject {
+  id: string;
+  userId: string;
+  title: string;
+  brief: string;
+  status: 'planning' | 'generating' | 'validating' | 'reviewing' | 'repairing' | 'done' | 'failed' | 'cancelled';
+  phase: string;
+  task: TaskKind;
+  classificationConfidence: number;
+  selectedBranchId: string | null;
+  branches: Branch[];
+  events: StoredEvent[];
+  createdAt: string;
+  updatedAt: string;
+  totalOutputTokens: number;
+  error: string | null;
+  sandbox: {
+    status: 'idle' | 'running' | 'failed';
+    url?: string;
+    port?: number;
+    error?: string;
+    logs?: string[];
+  };
+}
+
+export interface StoredEvent {
+  id: number;
+  type: string;
+  data: unknown;
+  at: string;
+}
+
+export interface RoutePlan {
+  task: TaskKind;
+  confidence: number;
+  modelId: string;
+  reason: string;
+}
+
+export interface ProviderStreamEvent {
+  type: 'delta' | 'usage' | 'finish';
+  content?: string;
+  reasoning?: string;
+  usage?: { inputTokens?: number; outputTokens?: number };
+  finishReason?: string;
+}
+
+export interface LlmMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}

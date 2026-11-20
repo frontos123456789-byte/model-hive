@@ -1,0 +1,19 @@
+{
+  "name": "model-hive",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ModelHive — free AI model aggregator with chat and a multi-agent code director",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build -w @model-hive/web && npm run build -w @model-hive/server",
+    "start": "npm run start -w @model-hive/server",
+    "test": "npm run test -w @model-hive/server",
+    "typecheck": "npm run typecheck -w @model-hive/server && npm run typecheck -w @model-hive/web"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

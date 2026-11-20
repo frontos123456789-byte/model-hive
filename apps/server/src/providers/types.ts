@@ -1,0 +1,19 @@
+import type { LlmMessage, ModelDefinition, ProviderId, ProviderStreamEvent } from '../types.js';
+
+export type LlmPurpose = 'chat' | 'code' | 'review' | 'repair';
+
+export interface LlmRequest {
+  model: ModelDefinition;
+  messages: LlmMessage[];
+  temperature: number;
+  maxTokens: number;
+  purpose: LlmPurpose;
+  signal: AbortSignal;
+}
+
+export interface ModelProvider {
+  id: ProviderId;
+  label: string;
+  configured: boolean;
+  stream(request: LlmRequest): AsyncGenerator<ProviderStreamEvent>;
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.data/
+.data-*/
+tmp-ui/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+coverage/
+.vercel/
+.claude/settings.local.json
+*.pem
+*.key

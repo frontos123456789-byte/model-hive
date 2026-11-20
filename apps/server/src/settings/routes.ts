@@ -1,0 +1,147 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { config } from '../env.js';
+import { requireUser, sendError } from '../http/guards.js';
+import type { ProfileRepository } from '../repositories/profiles.js';
+import type { ModelRouter } from '../routing/router.js';
+import type { SandboxManager } from '../code/sandbox.js';
+import { PROVIDER_LABELS, TASK_LABELS } from '../models/catalog.js';
+import { CONNECTORS, getConnector } from '../mcp/registry.js';
+import type { FilesystemConnector } from '../mcp/filesystem.js';
+import type { McpBinding } from '../types.js';
+
+const patchSchema = z.object({
+  stylePrompt: z.string().max(4_000).optional(),
+  theme: z.enum(['dark', 'light']).optional(),
+  name: z.string().min(1).max(80).optional(),
+});
+
+function publicProfile(profile: {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  stylePrompt: string;
+  theme: 'dark' | 'light';
+  mcp: McpBinding[];
+  createdAt: string;
+}) {
+  return {
+    id: profile.id,
+    email: profile.email,
+    name: profile.name,
+    avatarUrl: profile.avatarUrl,
+    stylePrompt: profile.stylePrompt,
+    theme: profile.theme,
+    mcp: profile.mcp,
+    createdAt: profile.createdAt,
+  };
+}
+
+export function registerSettingsRoutes(
+  app: FastifyInstance,
+  deps: {
+    profiles: ProfileRepository;
+    router: ModelRouter;
+    sandbox: SandboxManager;
+    filesystem: FilesystemConnector;
+  },
+): void {
+  const { profiles, router, sandbox, filesystem } = deps;
+
+  app.patch('/api/profile', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const parsed = patchSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return sendError(reply, 400, 'Некорректные настройки', 'VALIDATION');
+    try {
+      const profile = await profiles.update(user.id, parsed.data);
+      return { user: publicProfile(profile) };
+    } catch (error) {
+      return sendError(reply, 404, error instanceof Error ? error.message : 'Профиль не найден', 'NOT_FOUND');
+    }
+  });
+
+  app.get('/api/models', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const models = router.runtime.snapshot();
+    return {
+      models,
+      configuredCount: router.configuredCount(),
+      mockProvider: config.mockProvider,
+      providers: PROVIDER_LABELS,
+      taskLabels: TASK_LABELS,
+      sandbox: sandbox.capabilities(),
+      demoNote: config.mockProvider
+        ? 'MOCK_PROVIDER включён: в пуле есть локальные demo-модели. Они не обращаются к внешним API.'
+        : null,
+    };
+  });
+
+  app.get('/api/mcp/connectors', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const bindings = new Map(user.mcp.map((binding) => [binding.connectorId, binding]));
+    return {
+      connectors: CONNECTORS.map((connector) => ({
+        ...connector,
+        connected: bindings.get(connector.id)?.enabled ?? false,
+        connectedAt: bindings.get(connector.id)?.connectedAt ?? null,
+      })),
+      note: 'Встроенный filesystem-коннектор работает (read-only). Remote MCP-транспорт и tool-loop пока TODO.',
+    };
+  });
+
+  app.post('/api/mcp/connectors/:id/connect', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const { id } = request.params as { id: string };
+    const connector = getConnector(id);
+    if (!connector) return sendError(reply, 404, 'Коннектор не найден', 'NOT_FOUND');
+    if (connector.status !== 'available') {
+      return sendError(reply, 501, `${connector.name}: transport ещё не реализован (TODO)`, 'NOT_IMPLEMENTED');
+    }
+    if (connector.id === 'filesystem') await filesystem.connect(user.id);
+    const binding: McpBinding = {
+      connectorId: connector.id,
+      enabled: true,
+      connectedAt: new Date().toISOString(),
+    };
+    const profile = await profiles.setMcpBinding(user.id, binding);
+    return { connected: true, user: publicProfile(profile) };
+  });
+
+  app.delete('/api/mcp/connectors/:id', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const { id } = request.params as { id: string };
+    const connector = getConnector(id);
+    if (!connector) return sendError(reply, 404, 'Коннектор не найден', 'NOT_FOUND');
+    const profile = await profiles.removeMcpBinding(user.id, id);
+    return { connected: false, user: publicProfile(profile) };
+  });
+
+  app.post('/api/mcp/connectors/filesystem/tools/:tool', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    if (!user.mcp.some((binding) => binding.connectorId === 'filesystem' && binding.enabled)) {
+      return sendError(reply, 409, 'Сначала подключите filesystem-коннектор', 'NOT_CONNECTED');
+    }
+    const { tool } = request.params as { tool: string };
+    const body = (request.body ?? {}) as { path?: string };
+    try {
+      if (tool === 'list_files') {
+        return { tool, result: await filesystem.listFiles(user.id) };
+      }
+      if (tool === 'read_file') {
+        if (typeof body.path !== 'string') return sendError(reply, 400, 'path обязателен', 'VALIDATION');
+        return { tool, result: await filesystem.readText(user.id, body.path) };
+      }
+      return sendError(reply, 404, 'Инструмент не найден', 'NOT_FOUND');
+    } catch (error) {
+      return sendError(reply, 400, error instanceof Error ? error.message : 'Ошибка инструмента', 'TOOL_ERROR');
+    }
+  });
+
+}

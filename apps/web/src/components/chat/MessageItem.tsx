@@ -1,0 +1,141 @@
+import { AlertTriangle, Check, Copy, OctagonAlert, UserRound } from 'lucide-react';
+import { useState } from 'react';
+import type { ChatMessage, ChatStreamState, ModelPublic } from '../../types';
+import { ModelBadge } from '../ModelBadge';
+import { Markdown } from '../Markdown';
+
+function copyText(text: string) {
+  void navigator.clipboard.writeText(text).catch(() => undefined);
+}
+
+export function MessageItem({ message, models }: { message: ChatMessage; models: ModelPublic[] }) {
+  const [copied, setCopied] = useState(false);
+  if (message.role === 'user') {
+    return (
+      <article className="message message--user">
+        <div className="message-user-bubble">{message.content}</div>
+        <span className="message-user-avatar"><UserRound size={14} /></span>
+      </article>
+    );
+  }
+  const model = models.find((entry) => entry.id === message.modelId);
+  return (
+    <article className="message message--assistant">
+      <div className="assistant-avatar" style={{ color: model?.color ?? 'var(--accent)', borderColor: `${model?.color ?? '#c8ff4d'}44` }}>
+        <HiveGlyph />
+      </div>
+      <div className="assistant-body">
+        <div className="assistant-head">
+          {message.modelLabel ? (
+            <ModelBadge
+              label={message.modelLabel}
+              color={model?.color ?? '#c8ff4d'}
+              task={message.route?.task}
+              switches={message.route?.switches}
+              demo={model?.demo}
+              compact
+            />
+          ) : (
+            <span className="assistant-label">ModelHive</span>
+          )}
+          {message.stopped && <span className="message-flag"><OctagonAlert size={12} /> остановлено</span>}
+          <button
+            className="message-copy"
+            onClick={() => {
+              copyText(message.content);
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1_400);
+            }}
+            aria-label="Копировать ответ"
+          >
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+          </button>
+        </div>
+        {message.error && (
+          <div className="message-error">
+            <AlertTriangle size={14} />
+            <span>{message.error}</span>
+          </div>
+        )}
+        {message.content ? <Markdown content={message.content} /> : !message.error && <p className="muted">Пустой ответ.</p>}
+        {message.stopped && message.content && <p className="message-stopped-note">Генерация остановлена — сохранён фрагмент.</p>}
+      </div>
+    </article>
+  );
+}
+
+export function StreamingMessage({ stream, models }: { stream: ChatStreamState; models: ModelPublic[] }) {
+  const model = stream.model ? models.find((entry) => entry.id === stream.model?.id) : undefined;
+  return (
+    <article className="message message--assistant message--streaming">
+      <div className="assistant-avatar assistant-avatar--live" style={{ color: model?.color ?? stream.model?.color ?? 'var(--accent)' }}>
+        <HiveGlyph />
+        <span className="avatar-pulse" />
+      </div>
+      <div className="assistant-body">
+        <div className="assistant-head">
+          {stream.model ? (
+            <ModelBadge
+              label={stream.model.label}
+              color={stream.model.color}
+              task={stream.task}
+              switches={stream.warnings.length}
+              demo={stream.model.demo}
+              compact
+            />
+          ) : (
+            <span className="assistant-label assistant-label--thinking">
+              <span className="thinking-dots"><i /><i /><i /></span>
+              выбирает модель
+            </span>
+          )}
+          {stream.task && <span className="route-reason">маршрут: {stream.task}</span>}
+        </div>
+
+        {stream.warnings.length > 0 && (
+          <div className="stream-warning">
+            <AlertTriangle size={13} />
+            <span>
+              {stream.warnings.at(-1)?.modelLabel}: лимит или сбой — переключение без остановки ответа
+            </span>
+          </div>
+        )}
+
+        {stream.content ? (
+          <>
+            <Markdown content={stream.content} />
+            {!stream.done && !stream.error && <span className="stream-caret" aria-hidden="true" />}
+          </>
+        ) : !stream.error && !stream.done ? (
+          <div className="thinking-block">
+            <span className="wave" />
+            <span>{stream.task === 'code' ? 'готовит код' : 'формирует ответ'}</span>
+            <small>{stream.confidence ? `уверенность ${Math.round(stream.confidence * 100)}%` : 'классификация < 5 мс'}</small>
+          </div>
+        ) : null}
+
+        {stream.error && (
+          <div className="message-error">
+            <AlertTriangle size={14} />
+            <span>{stream.error}</span>
+          </div>
+        )}
+        {stream.usage?.outputTokens ? (
+          <div className="usage-line">
+            <span>{stream.usage.outputTokens} выходных токенов</span>
+            {stream.usage.inputTokens ? <span>{stream.usage.inputTokens} входных</span> : null}
+          </div>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+function HiveGlyph() {
+  return (
+    <svg width="16" height="17" viewBox="0 0 20 22" aria-hidden="true">
+      <path d="M10 1.5 18 6v10l-8 4.5L2 16V6Z" fill="currentColor" opacity=".18" />
+      <path d="M10 6 14.5 8.5v5L10 16l-4.5-2.5v-5Z" fill="currentColor" />
+    </svg>
+  );
+}
