@@ -170,7 +170,7 @@ export function buildTeamDocument(
       targets.push({ ...target, mode: target.mode === 'none' ? 'html' : target.mode, id: agent.id, scope: `#sec-${section.id}` });
     }
     const inner = sectionInner(html);
-    const color = agent?.color ?? '#c8ff4d';
+    const color = agent?.color ?? '#c0482a';
     const pending = inner.trim() ? '' : ' data-mh-pending';
     return `<section id="sec-${section.id}" class="mh-section"${pending} data-title="${escapeAttr(section.title)}" style="--mh-owner:${escapeAttr(color)}">${inner}</section>`;
   });

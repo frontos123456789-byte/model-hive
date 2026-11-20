@@ -372,7 +372,7 @@
 }
 .theme-preview--dark i:nth-child(2) {
   width: 65%;
-  background: #c8ff4d55;
+  background: var(--accent)55;
 }
 .theme-preview--dark i:nth-child(3) {
   width: 28%;
@@ -454,7 +454,7 @@
 
 .provider-chip--on i {
   background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
+  box-shadow: none;
 }
 
 .settings-warning {
@@ -585,7 +585,7 @@
 
 .health-pill--ready {
   color: var(--success);
-  border-color: rgba(114, 224, 176, 0.18);
+  border-color: color-mix(in srgb, var(--accent-2) 18%, transparent);
   background: var(--success-soft);
 }
 
@@ -680,7 +680,7 @@
 
 .connector-status--ready {
   color: var(--success);
-  border-color: rgba(114, 224, 176, 0.18);
+  border-color: color-mix(in srgb, var(--accent-2) 18%, transparent);
 }
 
 .connector-card h3 {

@@ -28,7 +28,8 @@ const AppContext = createContext<AppContextValue | null>(null);
 function initialTheme(): Theme {
   const stored = localStorage.getItem('mh-theme');
   if (stored === 'light' || stored === 'dark') return stored;
-  return 'dark';
+  // Paper (light) is the default look; ink (dark) stays one click away.
+  return 'light';
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {

@@ -97,7 +97,7 @@
   width: 380px;
   height: 380px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(200, 255, 77, 0.075), transparent 63%);
+  background: none;
   pointer-events: none;
 }
 
@@ -121,7 +121,7 @@
   border-radius: 50%;
   background: radial-gradient(circle at 45% 30%, var(--panel-3), var(--panel));
   color: var(--accent);
-  box-shadow: 0 0 70px rgba(200, 255, 77, 0.08), inset 0 0 30px rgba(200, 255, 77, 0.03);
+  box-shadow: none;
   z-index: 2;
 }
 
@@ -245,7 +245,7 @@
   border-radius: 14px;
   background:
     linear-gradient(140deg, color-mix(in srgb, var(--panel-2) 75%, transparent), var(--panel)) padding-box,
-    linear-gradient(120deg, transparent 20%, rgba(200, 255, 77, 0.12), transparent 80%) border-box;
+    linear-gradient(120deg, transparent 20%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 80%) border-box;
   box-shadow: var(--shadow-md);
   overflow: hidden;
 }
@@ -462,7 +462,7 @@
 
 .project-status--done {
   color: var(--success);
-  border-color: rgba(114, 224, 176, 0.2);
+  border-color: color-mix(in srgb, var(--accent-2) 20%, transparent);
   background: var(--success-soft);
 }
 .project-status--failed {
@@ -758,7 +758,7 @@
 
 .build-status--done {
   color: var(--success);
-  border-color: rgba(114, 224, 176, 0.2);
+  border-color: color-mix(in srgb, var(--accent-2) 20%, transparent);
   background: var(--success-soft);
 }
 
@@ -842,7 +842,7 @@
   flex: none;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 7px var(--accent);
+  box-shadow: none;
 }
 
 .context-stats {
@@ -911,7 +911,7 @@
 
 .connection--live i {
   background: var(--accent);
-  box-shadow: 0 0 7px var(--accent);
+  box-shadow: none;
   animation: pulse 1.7s infinite;
 }
 
@@ -1007,7 +1007,7 @@
 .stage-strip .stage--active .stage-icon {
   color: var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 0 13px rgba(200, 255, 77, 0.15);
+  box-shadow: none;
   animation: pulse 1.5s infinite;
 }
 
@@ -1961,7 +1961,7 @@
   background: rgba(255, 174, 87, 0.5);
 }
 .browser-dots i:nth-child(3) {
-  background: rgba(114, 224, 176, 0.45);
+  background: color-mix(in srgb, var(--accent-2) 45%, transparent);
 }
 
 .browser-url {
@@ -1997,8 +1997,6 @@
   display: grid;
   place-items: stretch;
   background-color: var(--bg);
-  background-image: radial-gradient(var(--border) 0.6px, transparent 0.6px);
-  background-size: 16px 16px;
 }
 
 .preview-stage--tablet,
@@ -2313,7 +2311,7 @@
 
 /* Cursor position comes from the rendered page; transitions only smooth the real moves. */
 .model-cursor {
-  --cursor-color: #c8ff4d;
+  --cursor-color: var(--accent);
   position: absolute;
   top: 0;
   left: 0;
@@ -2398,8 +2396,8 @@
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent, #c8ff4d) 18%, transparent);
-  color: var(--accent, #c8ff4d);
+  background: color-mix(in srgb, var(--accent, var(--accent)) 18%, transparent);
+  color: var(--accent, var(--accent));
   font-size: 10px;
 }
 

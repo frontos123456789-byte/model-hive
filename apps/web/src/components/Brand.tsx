@@ -23,7 +23,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
       <BrandMark />
       {!compact && (
         <span className="brand-copy">
-          <span className="brand-name">MODEL<span>HIVE</span></span>
+          <span className="brand-name">Model<span>Hive</span></span>
           <span className="brand-tag">free models, orchestrated</span>
         </span>
       )}

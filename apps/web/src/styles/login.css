@@ -8,16 +8,9 @@
   background: var(--bg);
 }
 
+/* Paper & ink: no tech grid behind the page, just one hairline under the header. */
 .login-grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--border) 55%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--border) 45%, transparent) 1px, transparent 1px);
-  background-size: 72px 72px;
-  mask-image: radial-gradient(ellipse at 65% 40%, black 5%, transparent 72%);
-  opacity: 0.55;
+  display: none;
 }
 
 .login-glow {
@@ -27,7 +20,7 @@
   right: 8%;
   top: 8%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(200, 255, 77, 0.085), transparent 65%);
+  background: none;
   pointer-events: none;
   filter: blur(10px);
 }
@@ -112,7 +105,7 @@
   height: 5px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 7px var(--accent);
+  box-shadow: none;
 }
 
 .login-orbit {
@@ -133,7 +126,7 @@
   border: 1px solid var(--accent-line);
   border-radius: 50%;
   background: radial-gradient(circle at 40% 30%, var(--panel-3), var(--panel));
-  box-shadow: 0 0 60px rgba(200, 255, 77, 0.09);
+  box-shadow: none;
   z-index: 2;
 }
 
@@ -236,10 +229,8 @@
   padding: 27px;
   border: 1px solid var(--border-strong);
   border-radius: 15px;
-  background:
-    linear-gradient(155deg, color-mix(in srgb, var(--panel-2) 80%, transparent), var(--panel)) padding-box,
-    linear-gradient(135deg, transparent, rgba(200, 255, 77, 0.14), transparent) border-box;
-  box-shadow: var(--shadow-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
 }
 
@@ -387,6 +378,8 @@
 
 @media (max-width: 1000px) {
   .login-main {
+    flex: none;
+    align-items: start;
     grid-template-columns: 1fr;
     gap: 38px;
     width: min(620px, calc(100% - 44px));

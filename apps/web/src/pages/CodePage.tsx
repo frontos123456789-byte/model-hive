@@ -111,11 +111,11 @@ function CodeLanding() {
               <span>Команда моделей соберёт её вместе.</span>
             </h2>
             <p>
-              Режиссёр делит сайт на блоки, каждый агент берёт свой, и все вместе собирают одну страницу
-              у вас на глазах. Затем блоки склеиваются, проверяются и проходят ревью.
+              Агенты встречаются в песочнице и сами делят роли: текст, дизайн, функционал и помощь.
+              Потом все вместе собирают одну страницу у вас на глазах, с настоящими фото.
             </p>
             <div className="landing-trust">
-              <span><GitBranch size={14} /> один сайт · свой блок у каждого</span>
+              <span><GitBranch size={14} /> один сайт · у каждого своя роль</span>
               <span><ScanSearch size={14} /> валидация + ревью</span>
               <span><LockKeyhole size={14} /> код только в sandbox</span>
             </div>
@@ -149,7 +149,7 @@ function CodeLanding() {
               <span className="eyebrow">NEW BUILD</span>
               <h3>Что построим?</h3>
             </div>
-            <span className="code-new-count">{availableModels.length >= 2 ? '2–3 агента · одна страница' : 'нужно ≥ 2 моделей'}</span>
+            <span className="code-new-count">{availableModels.length >= 2 ? 'до 4 агентов · одна страница' : 'нужно ≥ 2 моделей'}</span>
           </div>
           <textarea
             value={brief}

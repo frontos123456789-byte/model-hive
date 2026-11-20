@@ -14,7 +14,7 @@ export interface WriterCursor {
 }
 
 function safeColor(color: string): string {
-  return /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#c8ff4d';
+  return /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#c0482a';
 }
 
 export function CodeEditor({

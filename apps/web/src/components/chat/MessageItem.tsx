@@ -21,7 +21,7 @@ export function MessageItem({ message, models }: { message: ChatMessage; models:
   const model = models.find((entry) => entry.id === message.modelId);
   return (
     <article className="message message--assistant">
-      <div className="assistant-avatar" style={{ color: model?.color ?? 'var(--accent)', borderColor: `${model?.color ?? '#c8ff4d'}44` }}>
+      <div className="assistant-avatar" style={{ color: model?.color ?? 'var(--accent)', borderColor: `${model?.color ?? '#c0482a'}44` }}>
         <HiveGlyph />
       </div>
       <div className="assistant-body">
@@ -29,7 +29,7 @@ export function MessageItem({ message, models }: { message: ChatMessage; models:
           {message.modelLabel ? (
             <ModelBadge
               label={message.modelLabel}
-              color={model?.color ?? '#c8ff4d'}
+              color={model?.color ?? '#c0482a'}
               task={message.route?.task}
               switches={message.route?.switches}
               demo={model?.demo}
