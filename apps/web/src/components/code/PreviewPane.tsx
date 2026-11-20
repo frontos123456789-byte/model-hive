@@ -15,6 +15,7 @@ import {
 import { api } from '../../lib/api';
 import type { Branch, CodeProject, SandboxCapabilities, SandboxState } from '../../types';
 import { CrewZone, LiveFrame, TeamZone } from './LiveFrame';
+import { buildStaticDocument } from '../../lib/livePreview';
 
 type Viewport = 'desktop' | 'tablet' | 'mobile';
 
@@ -28,7 +29,7 @@ function isLive(branch: Branch): boolean {
 export function PreviewPane({
   projectId,
   project,
-  branch,
+  branch: selectedBranch,
   allBranches,
   capabilities,
 }: {
@@ -38,6 +39,15 @@ export function PreviewPane({
   allBranches: Branch[];
   capabilities: SandboxCapabilities | null;
 }) {
+  // Crew/team: the one site is the merged result; agent layers (app.js, styles.css…)
+  // are not pages, so the preview always shows the result once it exists.
+  const mergedResult = project?.teamResultBranchId
+    ? project.branches.find((entry) => entry.id === project.teamResultBranchId)
+    : undefined;
+  const branch =
+    (project?.mode === 'crew' || project?.mode === 'team') && mergedResult && mergedResult.files.length > 0
+      ? mergedResult
+      : selectedBranch;
   const [viewport, setViewport] = useState<Viewport>('desktop');
   const [reload, setReload] = useState(0);
   const [sandbox, setSandbox] = useState<SandboxState>({ status: 'idle' });
@@ -141,6 +151,8 @@ export function PreviewPane({
 
   const ready = branch.files.length > 0 && branch.status !== 'repairing';
   const isStatic = branch.kind === 'static';
+  // Self-contained document (no request, no cookie): works the same in every browser.
+  const staticDoc = ready && isStatic ? buildStaticDocument(branch.files, branch.entry) : null;
   const showLive = isLive(branch) || (!ready && branch.status !== 'failed');
   const showGrid = showLive && layout === 'all' && liveBranches.length > 1;
   const virtualWidth = VIRTUAL_WIDTH[viewport];
@@ -242,7 +254,26 @@ export function PreviewPane({
           </div>
         ) : (
         <div className="preview-frame-wrap">
-          {ready && src ? (
+          {ready && isStatic && staticDoc === null ? (
+            <div className="server-start-card">
+              <span className="server-glyph"><Terminal size={26} /></span>
+              <h3>У этой ветки нет страницы</h3>
+              <p>
+                Точка входа — {branch.entry}. Это слой одного агента, а не готовый сайт: откройте его файлы в
+                редакторе слева.
+              </p>
+            </div>
+          ) : ready && isStatic && staticDoc ? (
+            <iframe
+              key={`${branch.id}-${reload}`}
+              className="preview-frame"
+              srcDoc={staticDoc}
+              title={`Превью ${branch.modelLabel}`}
+              sandbox="allow-scripts"
+              referrerPolicy="no-referrer"
+              loading="eager"
+            />
+          ) : ready && src ? (
             <iframe
               key={`${branch.id}-${src}-${reload}`}
               className="preview-frame"

@@ -274,7 +274,7 @@ function contractText(contract: CrewContract, images: CrewImage[]): string {
 
 const ROLE_TASK: Record<CrewRole, (contract: CrewContract) => string> = {
   copy: () =>
-    `You are the COPYWRITER. Write the full content of <body> as page.html: every section from the contract in order, as <section id="..."> with real, specific, well-written text in the site language. Use ONLY the contract classes and ids (interactions ids must exist on the right elements). Put provided photos as <img src="asset:KEY" alt="..." class="photo">. No <html>, <head>, <body>, <script>, <style> or <link>.`,
+    `You are the COPYWRITER. Write the full content of <body> as page.html: every section from the contract in order, as <section id="..."> with real, specific, well-written text in the site language. Use ONLY the contract classes and ids (interactions ids must exist on the right elements). Use ONLY the photos listed in the contract "images" as <img src="asset:KEY" alt="..." class="photo"> with exactly those keys; if the list is empty, use no <img> at all (inline SVG or CSS shapes are fine). No <html>, <head>, <body>, <script>, <style> or <link>.`,
   design: () =>
     `You are the DESIGNER. Write styles.css that styles the contract sections, classes and ids: layout, spacing, typography, colors via the CSS variables, hover states. Assume the HTML uses exactly the contract classes. Mobile-first, modern, not generic. No @import, no external fonts or URLs.`,
   code: () =>
@@ -349,8 +349,16 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!);
 }
 
+/**
+ * Swaps asset:KEY for the downloaded photo. Images whose key has no photo
+ * (none found, or the model invented a key) are dropped instead of leaving a
+ * broken <img> on the page.
+ */
 export function replaceAssets(html: string, images: CrewImage[]): string {
-  return html.replace(/asset:([a-z0-9-]+)/gi, (whole, key: string) => images.find((image) => image.key === key)?.dataUri ?? whole);
+  const withoutMissing = html.replace(/<img\b[^>]*\bsrc=["']asset:([a-z0-9-]+)["'][^>]*>/gi, (tag, key: string) =>
+    images.some((image) => image.key === key) ? tag : '',
+  );
+  return withoutMissing.replace(/asset:([a-z0-9-]+)/gi, (whole, key: string) => images.find((image) => image.key === key)?.dataUri ?? whole);
 }
 
 export function creditsHtml(images: CrewImage[]): string {

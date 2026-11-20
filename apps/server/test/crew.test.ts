@@ -86,6 +86,10 @@ describe('crew contract and assembly', () => {
     expect(css).toContain('.hero-title{color:red}');
     expect(css).toContain('@media (max-width:720px)');
     expect(merged.problems).toEqual([]);
+    const invented = mergeCrew(contract, { copy: '<h1>x</h1><img src="asset:made-up" alt="y" class="photo">', design: '.a{}' }, [image]);
+    const inventedHtml = invented.files.find((file) => file.path === 'index.html')!.content;
+    expect(inventedHtml).not.toContain('asset:');
+    expect(inventedHtml).not.toContain('<img');
     const broken = mergeCrew(contract, { copy: '<p>x</p>', design: null, code: 'oops(' }, []);
     expect(broken.problems).toEqual(['Дизайн не был написан', 'JS не прошёл синтаксис и не подключён']);
   });

@@ -354,6 +354,38 @@ const HELPER = `(() => {
   parent.postMessage({ __mh: 'ready' }, '*');
 })();`;
 
+const RUN_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+
+/**
+ * A finished static branch as one self-contained document for a sandboxed
+ * iframe (srcdoc): local stylesheets and scripts are inlined, so the preview
+ * needs no network request or cookie and its scripts run (isolated: opaque
+ * origin, CSP connect-src 'none'). Returns null when there is no HTML entry.
+ */
+export function buildStaticDocument(files: { path: string; content: string }[], entry: string): string | null {
+  const byPath = new Map(files.map((file) => [normalize(file.path), file.content]));
+  const entryHtml = byPath.get(normalize(entry));
+  if (entryHtml === undefined || !/\.html?$/i.test(entry)) return null;
+  const local = (ref: string) => {
+    if (/^(?:[a-z]+:)?\/\//i.test(ref) || ref.startsWith('data:')) return undefined;
+    return byPath.get(normalize(ref.split(/[?#]/)[0] ?? ''));
+  };
+  let html = entryHtml.replace(/<link\b[^>]*rel=["']?stylesheet["']?[^>]*>/gi, (tag) => {
+    const href = tag.match(/href=["']([^"']+)["']/i)?.[1];
+    const css = href ? local(href) : undefined;
+    return css === undefined ? tag : `<style>${escapeStyle(css)}</style>`;
+  });
+  html = html.replace(/<script\b([^>]*?)\bsrc=["']([^"']+)["']([^>]*)><\/script>/gi, (tag, before: string, src: string, after: string) => {
+    const js = local(src);
+    if (js === undefined) return tag;
+    const type = /type=["']module["']/i.test(`${before}${after}`) ? ' type="module"' : '';
+    return `<script${type}>${js.replace(/<\/script/gi, '<\\/script')}</script>`;
+  });
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${RUN_CSP}">`;
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => `${head}${meta}`) : `${meta}${html}`;
+}
+
 export function liveShell(): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><script>${HELPER}</script></head><body></body></html>`;
 }

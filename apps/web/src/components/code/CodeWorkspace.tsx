@@ -84,7 +84,8 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
   }, [project, activeBranchId]);
 
   useEffect(() => {
-    if (project?.status !== 'done' || !project.selectedBranchId) return;
+    // Also after a build "with problems": the merged result is still the thing to look at.
+    if (!['done', 'failed'].includes(project?.status ?? '') || !project?.selectedBranchId) return;
     if (autoSelected.current === project.id) return;
     autoSelected.current = project.id;
     setActiveBranchId(project.selectedBranchId);
