@@ -283,7 +283,24 @@ export function ChatPage() {
   };
 
   const stop = () => {
-    abortRef.current?.abort();
+    const controller = abortRef.current;
+    const sessionId = sessionRef.current?.id;
+    if (!controller) return;
+    // Ask the server to cancel first: a proxy in front of the API may not
+    // forward a client disconnect, which would let the model keep generating.
+    // The server then sends "stopped" and saves the partial answer. Abort the
+    // local stream as a fallback if that does not arrive quickly.
+    const fallback = setTimeout(() => controller.abort(), 2_500);
+    if (!sessionId) {
+      clearTimeout(fallback);
+      controller.abort();
+      return;
+    }
+    post(`/api/chat/sessions/${sessionId}/stop`).catch(() => {
+      clearTimeout(fallback);
+      controller.abort();
+    });
+    controller.signal.addEventListener('abort', () => clearTimeout(fallback), { once: true });
   };
 
   const startNewChat = () => {

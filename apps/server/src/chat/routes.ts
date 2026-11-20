@@ -34,6 +34,19 @@ export function registerChatRoutes(
   deps: { profiles: ProfileRepository; chats: ChatRepository; router: ModelRouter },
 ): void {
   const { profiles, chats, router } = deps;
+  // Running generations by session. Proxies (e.g. the Vercel rewrite) do not
+  // always forward a client disconnect upstream, so "stop" must be explicit.
+  const active = new Map<string, { userId: string; controller: AbortController }>();
+
+  app.post('/api/chat/sessions/:id/stop', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const { id } = request.params as { id: string };
+    const running = active.get(id);
+    if (!running || running.userId !== user.id) return { stopped: false };
+    running.controller.abort();
+    return { stopped: true };
+  });
 
   app.get('/api/chat/sessions', async (request, reply) => {
     const user = await requireUser(request, reply, profiles, config);
@@ -119,6 +132,8 @@ export function registerChatRoutes(
       if (!finished) controller.abort();
     };
     reply.raw.on('close', onClose);
+    active.get(id)?.controller.abort();
+    active.set(id, { userId: user.id, controller });
 
     sse.send('meta', {
       sessionId: id,
@@ -219,6 +234,7 @@ export function registerChatRoutes(
     } finally {
       finished = true;
       reply.raw.off('close', onClose);
+      if (active.get(id)?.controller === controller) active.delete(id);
       sse.close();
     }
   });
