@@ -22,6 +22,7 @@ import { registerCodeRoutes } from './code/routes.js';
 import { registerPreviewRoutes } from './preview/routes.js';
 import { registerSettingsRoutes } from './settings/routes.js';
 import { isSameOrigin } from './auth/session.js';
+import { openSse } from './lib/sse.js';
 
 export async function buildApp() {
   const app = Fastify({
@@ -87,6 +88,18 @@ export async function buildApp() {
       googleAuth: config.google.configured,
       sandbox: sandbox.capabilities(),
     };
+  });
+
+  // Unauthenticated streaming probe: verifies that proxies in front of the API
+  // (Vercel rewrite, host edge) pass SSE through without buffering. Bounded:
+  // five ticks, one per second, then the stream closes.
+  app.get('/api/health/stream', async (_request, reply) => {
+    const stream = openSse(reply);
+    for (let tick = 1; tick <= 5 && !stream.closed; tick += 1) {
+      stream.send('tick', { tick, at: Date.now() });
+      if (tick < 5) await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+    stream.close();
   });
 
   if (config.serveWeb && existsSync(config.webDist)) {
