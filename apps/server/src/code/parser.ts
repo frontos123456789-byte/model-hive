@@ -294,8 +294,70 @@ export function extractJsonValue(text: string): unknown | null {
   return null;
 }
 
+export interface LiveFile {
+  path: string;
+  content: string;
+  complete: boolean;
+}
+
+/**
+ * Decodes a JSON string body starting at `start` (just after the opening
+ * quote). Stops at the closing quote or at the end of the buffer; a trailing
+ * incomplete escape sequence is left out so partial output is always valid.
+ */
+function decodePartialJsonString(raw: string, start: number): { text: string; complete: boolean } {
+  let text = '';
+  let index = start;
+  while (index < raw.length) {
+    const char = raw[index]!;
+    if (char === '"') return { text, complete: true };
+    if (char !== '\\') {
+      text += char;
+      index += 1;
+      continue;
+    }
+    const next = raw[index + 1];
+    if (next === undefined) break;
+    if (next === 'u') {
+      const hex = raw.slice(index + 2, index + 6);
+      if (hex.length < 4) break;
+      const code = Number.parseInt(hex, 16);
+      if (Number.isFinite(code)) text += String.fromCharCode(code);
+      index += 6;
+      continue;
+    }
+    const map: Record<string, string> = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', '"': '"', '\\': '\\', '/': '/' };
+    text += map[next] ?? next;
+    index += 2;
+  }
+  return { text, complete: false };
+}
+
+/**
+ * Extracts every file the model has started writing from a partial JSON
+ * bundle stream, in order, with the content decoded so far.
+ */
+export function extractLiveFiles(raw: string): LiveFile[] {
+  const files: LiveFile[] = [];
+  const pattern = /"path"\s*:\s*"((?:\\.|[^"\\])*)"\s*,\s*"content"\s*:\s*"/g;
+  for (const match of raw.matchAll(pattern)) {
+    if (match.index === undefined) continue;
+    const path = decodePartialJsonString(`${match[1]}"`, 0).text;
+    const decoded = decodePartialJsonString(raw, match.index + match[0].length);
+    const existing = files.findIndex((file) => file.path === path);
+    const entry = { path, content: decoded.text, complete: decoded.complete };
+    if (existing >= 0) files[existing] = entry;
+    else files.push(entry);
+  }
+  return files;
+}
+
 export class BundleStreamTracker {
   private raw = '';
+
+  liveFiles(): LiveFile[] {
+    return extractLiveFiles(this.raw);
+  }
 
   reset(): void {
     this.raw = '';

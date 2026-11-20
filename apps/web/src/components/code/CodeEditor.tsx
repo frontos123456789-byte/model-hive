@@ -23,12 +23,14 @@ export function CodeEditor({
   onChange,
   writers,
   readOnly = false,
+  followLine = null,
 }: {
   path: string | null;
   value: string;
   onChange: (value: string) => void;
   writers: WriterCursor[];
   readOnly?: boolean;
+  followLine?: number | null;
 }) {
   const { theme } = useApp();
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
@@ -38,14 +40,15 @@ export function CodeEditor({
   const onMount: OnMount = (editor) => {
     editorRef.current = editor;
     setMounted(true);
-    editor.focus();
+    if (!readOnly) editor.focus();
   };
 
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
+    // Editor paths are "<branchId>/<file>"; a writer belongs to exactly one branch.
     const next = writers
-      .filter((writer) => writer.file === path && writer.line && writer.line > 0)
+      .filter((writer) => `${writer.id}/${writer.file}` === path && writer.line && writer.line > 0)
       .map((writer) => {
         const id = writer.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
         const line = Math.max(1, writer.line ?? 1);
@@ -64,7 +67,14 @@ export function CodeEditor({
         };
       });
     decorationRef.current = editor.deltaDecorations(decorationRef.current, next);
-  }, [path, writers, mounted]);
+  }, [path, writers, mounted, value]);
+
+  // While a model streams into this file, keep its current line in view.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !followLine) return;
+    editor.revealLineInCenterIfOutsideViewport(followLine, 0);
+  }, [followLine, value, mounted]);
 
   return (
     <div className="code-editor">

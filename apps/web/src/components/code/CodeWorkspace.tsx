@@ -40,6 +40,8 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
   const [compareOpen, setCompareOpen] = useState(false);
   const [picking, setPicking] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  // File picked by the user while a branch streams; null follows the model's cursor.
+  const [liveFilePick, setLiveFilePick] = useState<string | null>(null);
   const dirtyRef = useRef(false);
   const valueRef = useRef('');
   const autoSelected = useRef<string | null>(null);
@@ -163,6 +165,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
     dirtyRef.current = false;
     setActiveBranchId(branchId);
     setActiveFile(null);
+    setLiveFilePick(null);
     setSaveState('idle');
   };
 
@@ -245,6 +248,22 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
   const activeFileData = activeBranch?.files.find((file) => file.path === activeFile) ?? null;
   const selectedBranch = project.branches.find((branch) => branch.id === project.selectedBranchId) ?? null;
 
+  // Live mode: the branch is still streaming, show the files exactly as the model writes them.
+  const liveFiles = activeBranch?.liveFiles ?? [];
+  const liveMode =
+    Boolean(activeBranch) &&
+    (activeBranch!.files.length === 0 || activeBranch!.status === 'repairing') &&
+    liveFiles.length > 0;
+  const followedPath =
+    (liveFilePick && liveFiles.some((file) => file.path === liveFilePick) ? liveFilePick : null) ??
+    activeBranch?.activeFile ??
+    liveFiles.at(-1)?.path ??
+    null;
+  const liveShown = liveFiles.find((file) => file.path === followedPath) ?? null;
+  const following = !liveFilePick || liveFilePick === activeBranch?.activeFile;
+  const waitingForTokens =
+    Boolean(activeBranch) && activeBranch!.files.length === 0 && liveFiles.length === 0 && activeBranch!.status !== 'failed';
+
   return (
     <div className="code-workspace">
       <header className="workspace-topbar">
@@ -326,7 +345,15 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
               ))}
             </div>
             <div className="file-breadcrumb">
-              {activeFile ? (
+              {liveMode && liveShown ? (
+                <>
+                  <FileCode2 size={13} />
+                  <span>{activeBranch?.modelLabel}</span>
+                  <ChevronRight size={11} />
+                  <strong>{liveShown.path}</strong>
+                  <span className="live-badge">{liveShown.complete ? 'записан' : 'пишется'}</span>
+                </>
+              ) : activeFile ? (
                 <>
                   <FileCode2 size={13} />
                   <span>{activeBranch?.modelLabel}</span>
@@ -343,10 +370,29 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           <div className="workbench-body">
             <aside className="file-tree">
               <div className="file-tree-head">
-                <span>FILES</span>
-                <small>{activeBranch?.files.length ?? 0}</small>
+                <span>{liveMode ? 'LIVE FILES' : 'FILES'}</span>
+                <small>{liveMode ? liveFiles.length : activeBranch?.files.length ?? 0}</small>
               </div>
-              {activeBranch?.files.length ? (
+              {liveMode ? (
+                <>
+                  {liveFiles.map((file) => (
+                    <button
+                      key={file.path}
+                      className={`file-row ${file.path === followedPath ? 'file-row--active' : ''}`}
+                      onClick={() => setLiveFilePick(file.path)}
+                    >
+                      <FileCode2 size={12} />
+                      <span>{file.path}</span>
+                      {file.complete ? <Check size={11} /> : <span className="mini-spinner" />}
+                    </button>
+                  ))}
+                  {!following && (
+                    <button className="text-button file-tree-follow" onClick={() => setLiveFilePick(null)}>
+                      следить за моделью
+                    </button>
+                  )}
+                </>
+              ) : activeBranch?.files.length ? (
                 activeBranch.files.map((file) => (
                   <button
                     key={file.path}
@@ -387,24 +433,34 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
                   ))}
                 </div>
               )}
-              <CodeEditor
-                path={activeFile ? `${activeBranch?.id}/${activeFile}` : null}
-                value={value}
-                onChange={onChange}
-                writers={writers}
-                readOnly={busy}
-              />
-              {activeBranch && activeBranch.files.length === 0 && (
+              {liveMode && liveShown && activeBranch ? (
+                <CodeEditor
+                  path={`${activeBranch.id}/${liveShown.path}`}
+                  value={liveShown.content}
+                  onChange={() => undefined}
+                  writers={writers}
+                  readOnly
+                  followLine={following && liveShown.path === activeBranch.activeFile ? activeBranch.activeLine : null}
+                />
+              ) : (
+                <CodeEditor
+                  path={activeFile ? `${activeBranch?.id}/${activeFile}` : null}
+                  value={value}
+                  onChange={onChange}
+                  writers={writers}
+                  readOnly={busy}
+                />
+              )}
+              {waitingForTokens && activeBranch && (
                 <div className="editor-writing-overlay">
                   <div className="terminal-window">
                     <div className="terminal-bar"><span /><span /><span /><b>{activeBranch.modelLabel} · live</b></div>
                     <div className="terminal-body">
-                      <p><em>01</em><span className="code-shimmer">// {activeBranch.detail}</span></p>
-                      <p><em>02</em><span className="code-shimmer code-shimmer--short">const branch = await generator.write();</span></p>
-                      <p><em>03</em><span>tokens: {activeBranch.tokens} · file: {activeBranch.activeFile ?? '…'}</span></p>
+                      <p><em>›</em><span>{activeBranch.detail || 'получила задачу'}</span></p>
+                      <p><em>›</em><span>токенов: {activeBranch.tokens}</span></p>
                     </div>
                   </div>
-                  <span className="overlay-note">Файлы появятся в Monaco, когда ветка соберёт валидный бандл.</span>
+                  <span className="overlay-note">Код появится здесь с первыми токенами файла.</span>
                 </div>
               )}
             </div>

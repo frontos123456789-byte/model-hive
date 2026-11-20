@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   ExternalLink,
+  LayoutGrid,
   Monitor,
   Play,
   RefreshCw,
@@ -13,8 +14,16 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import type { Branch, SandboxCapabilities, SandboxState } from '../../types';
+import { LiveFrame } from './LiveFrame';
 
 type Viewport = 'desktop' | 'tablet' | 'mobile';
+
+const VIRTUAL_WIDTH: Record<Viewport, number> = { desktop: 1280, tablet: 820, mobile: 390 };
+
+function isLive(branch: Branch): boolean {
+  const streaming = ['writing', 'repairing'].includes(branch.status);
+  return streaming || (branch.files.length === 0 && Boolean(branch.liveFiles?.length) && branch.status !== 'failed');
+}
 
 export function PreviewPane({
   projectId,
@@ -52,13 +61,9 @@ export function PreviewPane({
     };
   }, [branch?.id, branch?.kind, projectId]);
 
-  const writers = useMemo(
-    () =>
-      allBranches
-        .filter((entry) => ['writing', 'repairing', 'validating'].includes(entry.status) && entry.activeFile)
-        .slice(0, 3),
-    [allBranches],
-  );
+  // Branches whose page is being streamed right now (or has a draft but no final files yet).
+  const liveBranches = useMemo(() => allBranches.filter(isLive), [allBranches]);
+  const [layout, setLayout] = useState<'all' | 'single'>('all');
 
   if (!branch) {
     return (
@@ -71,8 +76,11 @@ export function PreviewPane({
     );
   }
 
-  const ready = branch.files.length > 0;
+  const ready = branch.files.length > 0 && branch.status !== 'repairing';
   const isStatic = branch.kind === 'static';
+  const showLive = isLive(branch) || (!ready && branch.status !== 'failed');
+  const showGrid = showLive && layout === 'all' && liveBranches.length > 1;
+  const virtualWidth = VIRTUAL_WIDTH[viewport];
   const src = isStatic
     ? branch.previewPath
       ? `${branch.previewPath}?v=${reload}`
@@ -112,10 +120,20 @@ export function PreviewPane({
     <section className="preview-pane">
       <div className="preview-head">
         <div className="preview-title">
-          <span className="eyebrow">PREVIEW</span>
-          <strong>{branch.kind === 'node' ? 'server sandbox' : 'sandboxed html'}</strong>
+          <span className="eyebrow">{showLive ? 'LIVE BUILD' : 'PREVIEW'}</span>
+          <strong>{showLive ? 'сборка из потока токенов' : branch.kind === 'node' ? 'server sandbox' : 'sandboxed html'}</strong>
         </div>
         <div className="preview-actions">
+          {showLive && liveBranches.length > 1 && (
+            <div className="viewport-switcher" role="group" aria-label="Раскладка живого превью">
+              <button className={layout === 'all' ? 'active' : ''} onClick={() => setLayout('all')} title="Все модели">
+                <LayoutGrid size={14} />
+              </button>
+              <button className={layout === 'single' ? 'active' : ''} onClick={() => setLayout('single')} title="Только выбранная ветка">
+                <Square size={13} />
+              </button>
+            </div>
+          )}
           <div className="viewport-switcher" role="group" aria-label="Размер превью">
             <button className={viewport === 'desktop' ? 'active' : ''} onClick={() => setViewport('desktop')} aria-label="Desktop">
               <Monitor size={14} />
@@ -141,12 +159,25 @@ export function PreviewPane({
       <div className="browser-chrome">
         <span className="browser-dots"><i /><i /><i /></span>
         <span className="browser-url">
-          {isStatic ? 'modelhive://sandbox/html' : sandbox.url ?? 'modelhive://sandbox/server'}
+          {showLive ? 'modelhive://live/stream' : isStatic ? 'modelhive://sandbox/html' : sandbox.url ?? 'modelhive://sandbox/server'}
         </span>
-        <span className={`browser-lock ${src ? 'browser-lock--on' : ''}`}>{isStatic ? 'iframe' : sandbox.status}</span>
+        <span className={`browser-lock ${src || showLive ? 'browser-lock--on' : ''}`}>
+          {showLive ? 'live' : isStatic ? 'iframe' : sandbox.status}
+        </span>
       </div>
 
-      <div className={`preview-stage preview-stage--${viewport}`}>
+      <div className={`preview-stage preview-stage--${showGrid ? 'grid' : viewport}`}>
+        {showGrid ? (
+          <div className="live-grid">
+            {liveBranches.map((entry) => (
+              <LiveFrame key={entry.id} branch={entry} virtualWidth={virtualWidth} compact />
+            ))}
+          </div>
+        ) : showLive ? (
+          <div className="preview-frame-wrap">
+            <LiveFrame key={branch.id} branch={branch} virtualWidth={virtualWidth} />
+          </div>
+        ) : (
         <div className="preview-frame-wrap">
           {ready && src ? (
             <iframe
@@ -183,41 +214,14 @@ export function PreviewPane({
             </div>
           ) : (
             <div className="preview-generating">
-              <div className="skeleton-code">
-                <span /><span /><span /><span /><span />
-              </div>
               <div className="preview-generating-copy">
-                <span className="wave" />
-                <strong>{branch.modelLabel} пишет ветку</strong>
-                <p>{branch.detail}</p>
+                <strong>{branch.modelLabel}</strong>
+                <p>{branch.error ?? branch.detail}</p>
               </div>
-            </div>
-          )}
-
-          {writers.length > 0 && (
-            <div className="live-cursors">
-              <span className="live-cursors-label"><i /> LIVE CURSORS</span>
-              {writers.map((writer, index) => (
-                <span
-                  key={writer.id}
-                  className="live-cursor"
-                  style={{
-                    color: writer.modelColor,
-                    borderColor: `${writer.modelColor}55`,
-                    top: `${22 + index * 27}px`,
-                    left: `${12 + index * 18}px`,
-                  }}
-                >
-                  <svg width="11" height="13" viewBox="0 0 11 13" aria-hidden="true">
-                    <path d="M1 1v10l2.4-2.5L6 12l1.6-.9-2.5-3.3H9L1 1Z" fill="currentColor" />
-                  </svg>
-                  <b>{writer.modelLabel}</b>
-                  <small>{writer.activeFile}:{writer.activeLine ?? 1}</small>
-                </span>
-              ))}
             </div>
           )}
         </div>
+        )}
       </div>
 
       <div className="preview-foot">

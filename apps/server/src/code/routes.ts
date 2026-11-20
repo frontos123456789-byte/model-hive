@@ -11,6 +11,7 @@ import type { SandboxManager } from './sandbox.js';
 import type { WorkspaceManager } from './workspace.js';
 import { assertSafeRelativePath } from './workspace.js';
 import type { CodeProject } from '../types.js';
+import type { LiveFile } from './parser.js';
 
 const createSchema = z.object({ brief: z.string().min(4).max(20_000) });
 const fileSchema = z.object({
@@ -18,11 +19,13 @@ const fileSchema = z.object({
   content: z.string().max(500_000),
 });
 
-function withPreview(project: CodeProject) {
+function withPreview(project: CodeProject, drafts?: Map<string, LiveFile[]>) {
   return {
     ...project,
     branches: project.branches.map((branch) => ({
       ...branch,
+      // Running branches: the director's in-memory drafts are newer than storage.
+      ...(drafts?.has(branch.id) ? { liveFiles: drafts.get(branch.id) } : {}),
       previewPath:
         branch.kind === 'static'
           ? `/api/preview/static/${project.id}/${branch.id}/${branch.entry}`
@@ -74,7 +77,7 @@ export function registerCodeRoutes(
     const { id } = request.params as { id: string };
     const project = await codeRepo.get(user.id, id);
     if (!project) return sendError(reply, 404, 'Проект не найден', 'NOT_FOUND');
-    return { project: withPreview(project) };
+    return { project: withPreview(project, director.liveDrafts(id)) };
   });
 
   app.get('/api/code/projects/:id/events', async (request, reply) => {
@@ -94,7 +97,7 @@ export function registerCodeRoutes(
       active = false;
       unsubscribe();
     });
-    sse.send('snapshot', { project: withPreview(project), connectedAt: new Date().toISOString() });
+    sse.send('snapshot', { project: withPreview(project, director.liveDrafts(id)), connectedAt: new Date().toISOString() });
     sse.comment('live telemetry connected');
   });
 

@@ -2164,80 +2164,161 @@
   line-height: 1.5;
 }
 
-.live-cursors {
+/* ── Live build: page assembled from the token stream ─────────────────────── */
+
+.preview-stage--grid {
+  padding: 8px;
+  place-items: stretch;
+}
+
+.live-grid {
+  display: grid;
+  grid-auto-rows: minmax(140px, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+
+.live-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 140px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.live-grid .live-frame {
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.live-frame-iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+}
+
+.live-frame-waiting {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  z-index: 4;
-}
-
-.live-cursors-label {
-  position: absolute;
-  top: 9px;
-  right: 10px;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 3px;
-  background: rgba(4, 7, 5, 0.7);
-  color: rgba(255, 255, 255, 0.55);
-  font-family: var(--font-mono);
-  font-size: 6.5px;
-  letter-spacing: 0.07em;
-  backdrop-filter: blur(6px);
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  text-align: center;
+  background: var(--code-bg);
+  color: var(--text);
+  font-size: 12px;
 }
 
-.live-cursors-label i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #c8ff4d;
-  animation: pulse 1.3s infinite;
+.live-frame-waiting p {
+  max-width: 280px;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
-.live-cursor {
+/* Cursor position comes from the rendered page; transitions only smooth the real moves. */
+.model-cursor {
+  --cursor-color: #c8ff4d;
   position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-start;
+  pointer-events: none;
+  color: var(--cursor-color);
+  transition: transform 0.38s cubic-bezier(0.22, 0.9, 0.3, 1);
+  will-change: transform;
+}
+
+.model-cursor-caret {
+  width: 2px;
+  margin-right: 1px;
+  border-radius: 1px;
+  background: var(--cursor-color);
+  box-shadow: 0 0 8px var(--cursor-color);
+  opacity: 0.35;
+}
+
+.model-cursor--typing .model-cursor-caret {
+  opacity: 1;
+}
+
+.model-cursor-arrow {
+  flex: none;
+  margin-top: 6px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+}
+
+.model-cursor-label {
+  position: absolute;
+  top: 20px;
+  left: 6px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 7px;
-  border: 1px solid;
+  padding: 3px 7px;
   border-radius: 4px;
-  background: rgba(4, 7, 5, 0.82);
-  color: #fff;
+  background: var(--cursor-color);
+  color: #050806;
   font-family: var(--font-mono);
-  font-size: 7px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
-  animation: cursorFloat 2.6s ease-in-out infinite;
-  backdrop-filter: blur(8px);
-}
-
-.live-cursor:nth-of-type(3) {
-  animation-delay: -0.9s;
-}
-
-@keyframes cursorFloat {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
-.live-cursor b {
-  font-weight: 600;
-}
-
-.live-cursor small {
-  color: rgba(255, 255, 255, 0.56);
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 1.2;
   white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.model-cursor-label b {
+  font-weight: 700;
+}
+
+.model-cursor-label small {
+  opacity: 0.72;
+  font-size: 9.5px;
+}
+
+/* Keep the label inside the frame near its bottom/right edges. */
+.model-cursor--above .model-cursor-label {
+  top: auto;
+  bottom: 6px;
+}
+
+.model-cursor--left .model-cursor-label {
+  left: auto;
+  right: 12px;
+}
+
+.live-frame--compact .model-cursor-label {
+  font-size: 9px;
+  padding: 2px 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-cursor {
+    transition: none;
+  }
+}
+
+.live-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent, #c8ff4d) 18%, transparent);
+  color: var(--accent, #c8ff4d);
+  font-size: 10px;
+}
+
+.file-tree-follow {
+  margin: 6px 10px;
+  font-size: 11px;
 }
 
 .preview-foot {

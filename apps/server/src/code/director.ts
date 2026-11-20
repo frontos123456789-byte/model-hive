@@ -12,7 +12,7 @@ import type { CodeEventHub } from './events.js';
 import type { ModelRouter } from '../routing/router.js';
 import { AllModelsFailedError } from '../routing/router.js';
 import { isAbortError } from '../providers/errors.js';
-import { BundleStreamTracker, extractJsonValue, parseBundle, type GeneratedBundle } from './parser.js';
+import { BundleStreamTracker, extractJsonValue, parseBundle, type GeneratedBundle, type LiveFile } from './parser.js';
 import { buildGenerationMessages, buildRepairMessages, buildReviewMessages } from './prompts.js';
 import { scoreBranch, validateSyntax } from './validator.js';
 import type { WorkspaceManager } from './workspace.js';
@@ -47,6 +47,7 @@ export class CodeDirector {
   private readonly sandbox: SandboxManager;
   private readonly hub: CodeEventHub;
   private readonly controllers = new Map<string, AbortController>();
+  private readonly drafts = new Map<string, Map<string, LiveFile[]>>();
 
   constructor(deps: {
     repo: CodeProjectRepository;
@@ -132,6 +133,19 @@ export class CodeDirector {
 
   isRunning(projectId: string): boolean {
     return this.controllers.has(projectId);
+  }
+
+  /** Up-to-date streamed drafts per branch (the stored project may lag behind). */
+  liveDrafts(projectId: string): Map<string, LiveFile[]> | undefined {
+    return this.drafts.get(projectId);
+  }
+
+  private setDraft(projectId: string, branchId: string, files: LiveFile[] | null): void {
+    const byBranch = this.drafts.get(projectId) ?? new Map<string, LiveFile[]>();
+    if (files) byBranch.set(branchId, files);
+    else byBranch.delete(branchId);
+    if (byBranch.size > 0) this.drafts.set(projectId, byBranch);
+    else this.drafts.delete(projectId);
   }
 
   shutdown(): void {
@@ -306,6 +320,8 @@ export class CodeDirector {
       this.hub.publish(project.id, 'done', { projectId: project.id });
     } finally {
       this.controllers.delete(project.id);
+      // The final persisted project already carries any drafts of failed branches.
+      this.drafts.delete(project.id);
     }
   }
 
@@ -441,6 +457,36 @@ export class CodeDirector {
     const tracker = new BundleStreamTracker();
     let lastFile: string | null = null;
     let lastPublish = 0;
+    let lastLive = 0;
+    // Characters of each file already sent to clients; only the new tail is published.
+    const sent = new Map<string, { length: number; complete: boolean }>();
+    const publishLive = () => {
+      const files = tracker.liveFiles();
+      branch.liveFiles = files;
+      this.setDraft(project.id, branch.id, files);
+      for (const file of files) {
+        const previous = sent.get(file.path) ?? { length: 0, complete: false };
+        if (file.content.length === previous.length && file.complete === previous.complete) continue;
+        const offset = file.content.length >= previous.length ? previous.length : 0;
+        this.hub.publish(project.id, 'branch.live', {
+          branchId: branch.id,
+          path: file.path,
+          offset,
+          text: file.content.slice(offset),
+          complete: file.complete,
+          activeFile: branch.activeFile,
+          activeLine: branch.activeLine,
+        });
+        sent.set(file.path, { length: file.content.length, complete: file.complete });
+      }
+    };
+    const resetLive = () => {
+      sent.clear();
+      branch.liveFiles = [];
+      this.setDraft(project.id, branch.id, []);
+      this.hub.publish(project.id, 'branch.live.reset', { branchId: branch.id });
+    };
+    resetLive();
     branch.status = 'writing';
     branch.detail = label;
     this.publishStatus(branch);
@@ -473,6 +519,7 @@ export class CodeDirector {
       } else if (event.type === 'reset') {
         raw = '';
         tracker.reset();
+        resetLive();
         branch.tokens = 0;
         branch.activeFile = null;
         branch.activeLine = null;
@@ -493,6 +540,10 @@ export class CodeDirector {
           lastPublish = timestamp;
           this.publishStatus(branch);
         }
+        if (timestamp - lastLive > 180) {
+          lastLive = timestamp;
+          publishLive();
+        }
       } else if (event.type === 'usage') {
         branch.usage.outputTokens = Math.max(branch.usage.outputTokens, event.outputTokens ?? 0);
         branch.usage.inputTokens = Math.max(branch.usage.inputTokens, event.inputTokens ?? 0);
@@ -502,6 +553,7 @@ export class CodeDirector {
         branch.modelLabel = event.modelLabel;
         branch.modelColor = event.modelColor;
         branch.tokens = Math.max(branch.tokens, event.usage.outputTokens || branch.tokens);
+        publishLive();
         branch.detail = 'бандл получен, применяю файлы';
         this.record(branch, 'received', `Ответ завершён · ${event.usage.outputTokens} токенов`, 'success');
         this.publishStatus(branch);
@@ -517,6 +569,9 @@ export class CodeDirector {
     branch.kind = bundle.kind;
     branch.activeFile = null;
     branch.activeLine = null;
+    // Final files replace the streamed drafts.
+    delete branch.liveFiles;
+    this.setDraft(project.id, branch.id, null);
     await this.workspace.writeBundle(project.id, branch.id, bundle.files);
     this.hub.publish(project.id, 'files', {
       branchId: branch.id,

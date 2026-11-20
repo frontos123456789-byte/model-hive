@@ -161,6 +161,14 @@ export interface Branch {
   repairRound: number;
   activity: ModelActivity[];
   previewPath?: string | null;
+  /** Files decoded from the model's token stream while it is still writing. */
+  liveFiles?: LiveFile[];
+}
+
+export interface LiveFile {
+  path: string;
+  content: string;
+  complete: boolean;
 }
 
 export interface SandboxState {

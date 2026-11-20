@@ -1,6 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import { classifyTask } from '../src/routing/classifier.js';
-import { BundleStreamTracker, parseBundle } from '../src/code/parser.js';
+import { BundleStreamTracker, extractLiveFiles, parseBundle } from '../src/code/parser.js';
+
+describe('live file extraction from a partial bundle stream', () => {
+  const full = JSON.stringify({
+    name: 'x',
+    kind: 'static',
+    entry: 'index.html',
+    files: [
+      { path: 'index.html', content: '<h1 class="t">Привет "мир"</h1>\n<p>ok</p>' },
+      { path: 'style.css', content: '.t { color: red; }\n' },
+    ],
+  });
+
+  it('decodes complete files with escapes', () => {
+    const files = extractLiveFiles(full);
+    expect(files.map((file) => file.path)).toEqual(['index.html', 'style.css']);
+    expect(files[0]).toEqual({ path: 'index.html', content: '<h1 class="t">Привет "мир"</h1>\n<p>ok</p>', complete: true });
+  });
+
+  it('returns a valid prefix at every cut point, never a broken escape', () => {
+    for (let cut = 0; cut <= full.length; cut++) {
+      const files = extractLiveFiles(full.slice(0, cut));
+      const html = files.find((file) => file.path === 'index.html');
+      if (html) expect('<h1 class="t">Привет "мир"</h1>\n<p>ok</p>'.startsWith(html.content)).toBe(true);
+      const css = files.find((file) => file.path === 'style.css');
+      if (css) expect('.t { color: red; }\n'.startsWith(css.content)).toBe(true);
+    }
+  });
+
+  it('marks the file being written as incomplete', () => {
+    const cut = full.indexOf('color: red');
+    const files = extractLiveFiles(full.slice(0, cut));
+    expect(files[0]?.complete).toBe(true);
+    expect(files[1]).toEqual({ path: 'style.css', content: '.t { ', complete: false });
+  });
+
+  it('is exposed by the stream tracker', () => {
+    const tracker = new BundleStreamTracker();
+    tracker.append(full.slice(0, 80));
+    tracker.append(full.slice(80));
+    expect(tracker.liveFiles()).toHaveLength(2);
+  });
+});
 
 describe('task classifier', () => {
   it('detects code tasks fast', () => {

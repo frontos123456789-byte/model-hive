@@ -1,6 +1,8 @@
 import type { ModelDefinition, ProviderStreamEvent } from '../types.js';
 import type { LlmRequest, ModelProvider } from './types.js';
 
+const mockCodeDelayMs = Math.max(0, Number.parseInt(process.env.MOCK_CODE_DELAY_MS ?? '', 10) || 9);
+
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal.aborted) {
@@ -297,7 +299,8 @@ export class MockProvider implements ModelProvider {
     const chunkSize = request.purpose === 'code' ? 46 : 24;
     let produced = 0;
     for (let offset = 0; offset < text.length; offset += chunkSize) {
-      await sleep(request.purpose === 'code' ? 9 : 13, request.signal);
+      // MOCK_CODE_DELAY_MS slows the local demo stream down to watch live preview.
+      await sleep(request.purpose === 'code' ? mockCodeDelayMs : 13, request.signal);
       const content = text.slice(offset, offset + chunkSize);
       produced += content.length;
       yield { type: 'delta', content };

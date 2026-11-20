@@ -148,6 +148,8 @@ export interface Branch {
   error: string | null;
   repairRound: number;
   activity: ModelActivity[];
+  /** Files decoded from the token stream while the model is still writing. */
+  liveFiles?: { path: string; content: string; complete: boolean }[];
 }
 
 export interface ReviewResult {

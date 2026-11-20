@@ -106,6 +106,41 @@ export function useProjectLive(projectId: string | undefined) {
               }),
             };
           }
+          case 'branch.live.reset':
+            return patchBranch(current, String(data.branchId), { liveFiles: [] });
+          case 'branch.live': {
+            const branchId = String(data.branchId);
+            const path = String(data.path);
+            const offset = Number(data.offset ?? 0);
+            const text = String(data.text ?? '');
+            const complete = Boolean(data.complete);
+            let gap = false;
+            const next = {
+              ...current,
+              branches: current.branches.map((branch) => {
+                if (branch.id !== branchId) return branch;
+                const files = [...(branch.liveFiles ?? [])];
+                const index = files.findIndex((file) => file.path === path);
+                const previous = index >= 0 ? files[index]!.content : '';
+                if (offset > previous.length) {
+                  // Missed a chunk (e.g. reconnect): resync from the server snapshot.
+                  gap = true;
+                  return branch;
+                }
+                const entry = { path, content: previous.slice(0, offset) + text, complete };
+                if (index >= 0) files[index] = entry;
+                else files.push(entry);
+                return {
+                  ...branch,
+                  liveFiles: files,
+                  activeFile: (data.activeFile as string | null) ?? branch.activeFile,
+                  activeLine: typeof data.activeLine === 'number' ? data.activeLine : branch.activeLine,
+                };
+              }),
+            };
+            if (gap) window.setTimeout(() => void refresh(), 0);
+            return next;
+          }
           case 'branch.complete': {
             const branch = data.branch as Branch;
             return replaceBranch(current, branch);
