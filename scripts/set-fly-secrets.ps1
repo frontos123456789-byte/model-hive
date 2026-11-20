@@ -1,0 +1,30 @@
+# Prompts for production secrets with hidden input and sends them to Fly.io.
+# Values never appear on screen, in shell history or in this repository.
+# Leave a prompt empty to skip that secret.
+param([string]$App = 'model-hive-api')
+
+$ErrorActionPreference = 'Stop'
+$names = @('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'OPENROUTER_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY', 'GOOGLE_AI_API_KEY')
+$lines = New-Object System.Collections.Generic.List[string]
+
+foreach ($name in $names) {
+  $secure = Read-Host -AsSecureString "$name (Enter = skip)"
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+  try { $value = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr).Trim() }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+  if ($value) { $lines.Add("$name=$value") }
+  Remove-Variable value -ErrorAction SilentlyContinue
+}
+
+if ($lines.Count -eq 0) { Write-Host 'Nothing to set.'; exit 0 }
+
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("fly-secrets-" + [guid]::NewGuid() + '.env')
+try {
+  [IO.File]::WriteAllText($tmp, ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))
+  cmd /c "flyctl secrets import --app $App < `"$tmp`""
+  if ($LASTEXITCODE -ne 0) { throw "flyctl secrets import failed ($LASTEXITCODE)" }
+  Write-Host "Set $($lines.Count) secret(s) on $App. Fly restarts the machine automatically."
+} finally {
+  Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+  $lines.Clear()
+}
