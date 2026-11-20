@@ -182,6 +182,45 @@ export interface TeamPlan {
   baseCss?: string;
 }
 
+export type CrewRole = 'copy' | 'design' | 'code' | 'helper';
+
+export interface CrewMessage {
+  id: string;
+  from: string;
+  author: string;
+  color: string;
+  text: string;
+  at: string;
+}
+
+export interface CrewContract {
+  name: string;
+  lang: 'ru' | 'en';
+  sections: { id: string; title: string; content: string }[];
+  classes: { name: string; purpose: string }[];
+  interactions: { id: string; behavior: string }[];
+  planner: string;
+}
+
+export interface CrewImage {
+  key: string;
+  alt: string;
+  dataUri: string;
+  title: string;
+  author: string;
+  license: string;
+  source: string;
+}
+
+export interface CrewState {
+  stage: 'lobby' | 'contract' | 'canvas' | 'merge' | 'done';
+  chat: CrewMessage[];
+  roles: Record<string, CrewRole>;
+  contract: CrewContract | null;
+  images: CrewImage[];
+  baseCss: string;
+}
+
 export interface LiveFile {
   path: string;
   content: string;
@@ -201,8 +240,9 @@ export interface CodeProject {
   id: string;
   title: string;
   brief: string;
-  /** "team": agents build one page together (default). Older projects are arena. */
-  mode?: 'team' | 'arena';
+  /** "crew": roles on one page (default); "team": sections; "arena": older competing branches. */
+  mode?: 'crew' | 'team' | 'arena';
+  crew?: CrewState | null;
   team?: TeamPlan | null;
   teamResultBranchId?: string | null;
   status: 'planning' | 'generating' | 'validating' | 'reviewing' | 'repairing' | 'done' | 'failed' | 'cancelled';

@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Branch, CodeProject } from '../../types';
-import { buildLiveDocument, buildTeamDocument, liveShell, type PlacedTarget } from '../../lib/livePreview';
+import type { Branch, CodeProject, CrewRole } from '../../types';
+import {
+  buildCrewDocument,
+  buildLiveDocument,
+  buildTeamDocument,
+  liveShell,
+  type PlacedTarget,
+} from '../../lib/livePreview';
 
 interface CursorPoint {
   x: number;
@@ -18,6 +24,8 @@ export interface CanvasAgent {
   writing: boolean;
   /** Visible in the zone at all (joined the team / has started). */
   present: boolean;
+  /** Latest thing this agent said (sandbox chat), shown next to its cursor. */
+  bubble?: string | null;
 }
 
 const SHELL = liveShell();
@@ -35,6 +43,7 @@ function LiveCanvas({
   compact = false,
   fit = false,
   emptyNote,
+  idle = 'row',
 }: {
   html: string | null;
   targets: PlacedTarget[];
@@ -44,6 +53,8 @@ function LiveCanvas({
   /** Team view: scale the whole page into the zone instead of following one cursor. */
   fit?: boolean;
   emptyNote?: React.ReactNode;
+  /** Where cursors wait before the page exists: a row, or a circle (sandbox talk). */
+  idle?: 'row' | 'circle';
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -128,9 +139,14 @@ function LiveCanvas({
       {html === null && <div className="live-frame-waiting">{emptyNote}</div>}
       {present.map((agent, index) => {
         const point = html !== null ? points[agent.id] : undefined;
-        // Before the page exists, cursors wait spread across the empty zone.
-        const x = point ? offsetX + point.x * scale : size.width * (0.24 + (index % 3) * 0.24);
-        const y = point ? point.y * scale : size.height * (0.38 + (index % 2) * 0.16);
+        // Before the page exists, cursors wait in the empty zone (in a circle while they talk).
+        const angle = (index / Math.max(1, present.length)) * Math.PI * 2 - Math.PI / 2;
+        const idleX =
+          idle === 'circle' ? size.width * (0.42 + 0.26 * Math.cos(angle)) : size.width * (0.24 + (index % 3) * 0.24);
+        const idleY =
+          idle === 'circle' ? size.height * (0.42 + 0.24 * Math.sin(angle)) : size.height * (0.38 + (index % 2) * 0.16);
+        const x = point ? offsetX + point.x * scale : idleX;
+        const y = point ? point.y * scale : idleY;
         if (!point && html !== null && !agent.writing) return null;
         const line = agent.line ? `:${agent.line}` : '';
         return (
@@ -152,6 +168,11 @@ function LiveCanvas({
               <b>{agent.label}</b>
               {!compact && agent.file && <small>{agent.file}{line}</small>}
             </span>
+            {agent.bubble && html === null && (
+              <span className="crew-bubble" style={{ borderColor: agent.color }}>
+                {agent.bubble}
+              </span>
+            )}
           </div>
         );
       })}
@@ -198,6 +219,85 @@ export function LiveFrame({
           <strong>{branch.modelLabel}</strong>
           <p>{files.length ? `пишет ${branch.activeFile ?? files.at(-1)?.path} — страница появится с первым HTML` : branch.detail || 'получила задачу'}</p>
         </>
+      }
+    />
+  );
+}
+
+const ROLE_LABEL: Record<CrewRole, string> = {
+  copy: 'текст',
+  design: 'дизайн',
+  code: 'функционал',
+  helper: 'помощь',
+};
+
+/**
+ * Crew mode: one zone, two scenes. First the sandbox — agents gather in a
+ * circle and talk (their real replies appear next to their cursors) while the
+ * director settles roles. Then the director moves them onto the canvas: the
+ * same cursors glide to where each agent works on the one shared page.
+ */
+export function CrewZone({ project, virtualWidth }: { project: CodeProject; virtualWidth: number }) {
+  const crew = project.crew ?? null;
+  const agents = useMemo(
+    () => project.branches.filter((branch) => branch.id !== project.teamResultBranchId && branch.modelId !== 'team'),
+    [project.branches, project.teamResultBranchId],
+  );
+  const doc = useMemo(
+    () =>
+      crew && crew.stage !== 'lobby'
+        ? buildCrewDocument(
+            crew,
+            agents.map((agent) => ({
+              id: agent.id,
+              role: crew.roles[agent.id],
+              liveFiles: agent.liveFiles,
+              files: agent.files,
+              activeFile: agent.activeFile,
+            })),
+          )
+        : { html: null, targets: [] },
+    [crew, agents],
+  );
+  const lastWords = (id: string) => [...(crew?.chat ?? [])].reverse().find((message) => message.from === id)?.text ?? null;
+  const directorLines = (crew?.chat ?? []).filter((message) => message.from === 'director').slice(-2);
+  // A handed-over role: only the newest agent holding it shows a cursor.
+  const latestForRole = new Map<CrewRole, string>();
+  for (const agent of agents) {
+    const role = crew?.roles[agent.id];
+    if (role) latestForRole.set(role, agent.id);
+  }
+  return (
+    <LiveCanvas
+      html={doc.html}
+      targets={doc.targets}
+      virtualWidth={virtualWidth}
+      fit
+      idle="circle"
+      agents={agents.map((agent) => {
+        const role = crew?.roles[agent.id];
+        const joined = agent.activity.some((entry) => entry.phase === 'join') || agent.status !== 'queued' || Boolean(role);
+        return {
+          id: agent.id,
+          label: agent.modelLabel,
+          color: agent.modelColor,
+          file: role ? `${ROLE_LABEL[role]}${agent.activeFile ? ` · ${agent.activeFile}` : ''}` : null,
+          line: agent.activeLine,
+          writing: ['writing', 'repairing'].includes(agent.status),
+          present: joined && agent.status !== 'failed' && (!role || latestForRole.get(role) === agent.id),
+          bubble: lastWords(agent.id),
+        };
+      })}
+      emptyNote={
+        <div className="crew-lobby">
+          <span className="crew-lobby-title">ПЕСОЧНИЦА</span>
+          {directorLines.map((message) => (
+            <p key={message.id} className="crew-director-line">
+              <b>Директор:</b> {message.text}
+            </p>
+          ))}
+          {!directorLines.length && <p className="crew-director-line">Агенты заходят в песочницу…</p>}
+        </div>
       }
     />
   );

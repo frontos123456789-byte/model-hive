@@ -2261,6 +2261,56 @@
   white-space: nowrap;
 }
 
+/* Crew sandbox: agents talk before moving onto the canvas. */
+.crew-lobby {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 22px;
+  text-align: center;
+}
+
+.crew-lobby-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--faint);
+}
+
+.crew-director-line {
+  max-width: 560px;
+  margin: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.crew-bubble {
+  position: absolute;
+  top: 46px;
+  left: 6px;
+  width: max-content;
+  max-width: 230px;
+  padding: 7px 10px;
+  border: 1px solid;
+  border-radius: 10px 10px 10px 2px;
+  background: var(--panel, #111);
+  color: var(--text);
+  font-family: var(--font-sans, system-ui);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: normal;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+.model-cursor--left .crew-bubble {
+  left: auto;
+  right: 12px;
+}
+
 /* Cursor position comes from the rendered page; transitions only smooth the real moves. */
 .model-cursor {
   --cursor-color: #c8ff4d;

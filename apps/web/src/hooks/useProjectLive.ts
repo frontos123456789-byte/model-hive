@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { connectProjectEvents } from '../lib/sse';
-import type { Branch, CodeProject, ReviewResult, TeamPlan, ValidationResult } from '../types';
+import type { Branch, CodeProject, CrewMessage, CrewState, ReviewResult, TeamPlan, ValidationResult } from '../types';
+
+function emptyCrew(crew: CrewState | null | undefined): CrewState {
+  return crew ?? { stage: 'lobby', chat: [], roles: {}, contract: null, images: [], baseCss: '' };
+}
 
 function replaceBranch(project: CodeProject, branch: Branch): CodeProject {
   return {
@@ -150,6 +154,26 @@ export function useProjectLive(projectId: string | undefined) {
           }
           case 'team.plan':
             return { ...current, team: data.plan as TeamPlan };
+          case 'crew.stage':
+            return { ...current, crew: { ...emptyCrew(current.crew), stage: data.stage as CrewState['stage'] } };
+          case 'crew.chat': {
+            const crew = emptyCrew(current.crew);
+            const message = data.message as CrewMessage;
+            if (crew.chat.some((entry) => entry.id === message.id)) return current;
+            return { ...current, crew: { ...crew, chat: [...crew.chat, message] } };
+          }
+          case 'crew.roles':
+            return { ...current, crew: { ...emptyCrew(current.crew), roles: data.roles as CrewState['roles'] } };
+          case 'crew.contract':
+            return {
+              ...current,
+              crew: {
+                ...emptyCrew(current.crew),
+                contract: data.contract as CrewState['contract'],
+                images: (data.images as CrewState['images']) ?? [],
+                baseCss: String(data.baseCss ?? ''),
+              },
+            };
           case 'project': {
             // Full project push (e.g. the merged team result branch was added).
             const next = data.project as CodeProject;

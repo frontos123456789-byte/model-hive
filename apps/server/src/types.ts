@@ -188,13 +188,59 @@ export interface TeamPlan {
   baseCss?: string;
 }
 
+export type CrewRole = 'copy' | 'design' | 'code' | 'helper';
+
+export interface CrewMessage {
+  id: string;
+  /** Agent branch id, or "director". */
+  from: string;
+  author: string;
+  color: string;
+  text: string;
+  at: string;
+}
+
+export interface CrewContract {
+  name: string;
+  lang: 'ru' | 'en';
+  font: 'sans' | 'serif' | 'mono';
+  palette: { bg: string; surface: string; text: string; muted: string; accent: string; accentText: string };
+  sections: { id: string; title: string; content: string }[];
+  classes: { name: string; purpose: string }[];
+  interactions: { id: string; behavior: string }[];
+  images: { key: string; query: string; alt: string }[];
+  planner: string;
+}
+
+export interface CrewImage {
+  key: string;
+  alt: string;
+  query: string;
+  dataUri: string;
+  title: string;
+  author: string;
+  license: string;
+  source: string;
+}
+
+export interface CrewState {
+  stage: 'lobby' | 'contract' | 'canvas' | 'merge' | 'done';
+  chat: CrewMessage[];
+  /** Agent branch id -> role. */
+  roles: Record<string, CrewRole>;
+  contract: CrewContract | null;
+  images: CrewImage[];
+  baseCss: string;
+}
+
 export interface CodeProject {
   id: string;
   userId: string;
   title: string;
   brief: string;
-  /** "team": agents build one page together. Missing on older arena projects. */
-  mode?: 'team' | 'arena';
+  /** "crew": roles on one page (default); "team": sections; "arena": competing branches. */
+  mode?: 'crew' | 'team' | 'arena';
+  crew?: CrewState | null;
   team?: TeamPlan | null;
   /** Branch holding the merged team result. */
   teamResultBranchId?: string | null;

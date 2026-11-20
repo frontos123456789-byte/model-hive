@@ -350,7 +350,119 @@ button.addEventListener('click', () => { clicks += 1; count.textContent = String
   });
 }
 
+/* ── Crew mode demo: sandbox talk, director contract, one layer per role ── */
+
+const DEMO_ROLE_BY_MODEL: Record<string, string> = {
+  'demo-sprinter': 'Беру текст: напишу живые заголовки и понятную структуру страницы.',
+  'demo-atelier': 'Я на дизайне — тёплая палитра, крупная типографика и аккуратная сетка.',
+  'demo-critic': 'Возьму функционал: плавная прокрутка к контактам и счётчик заказов.',
+  'demo-verifier': 'Я помощь: адаптив под телефоны, фокус для клавиатуры и подстрахую, если кто-то упадёт.',
+};
+
+function buildCrewLobby(request: LlmRequest): string {
+  return DEMO_ROLE_BY_MODEL[request.model.id] ?? 'Беру помощь — подстрахую команду.';
+}
+
+function buildCrewContract(): string {
+  return JSON.stringify({
+    name: 'Пекарня «Тёплый хлеб»',
+    lang: 'ru',
+    font: 'serif',
+    palette: { bg: '#f7f2ea', surface: '#ffffff', text: '#2a1f17', muted: '#7a6a5c', accent: '#b5542d', accentText: '#ffffff' },
+    sections: [
+      { id: 'hero', title: 'Первый экран', content: 'Заголовок, подзаголовок, кнопка, фото' },
+      { id: 'menu', title: 'Меню', content: 'Три карточки выпечки' },
+      { id: 'contact', title: 'Контакты', content: 'Адрес, часы, кнопка заказа' },
+    ],
+    classes: [
+      { name: 'container', purpose: 'ширина' },
+      { name: 'hero', purpose: 'первый экран' },
+      { name: 'hero-title', purpose: 'заголовок' },
+      { name: 'hero-text', purpose: 'подзаголовок' },
+      { name: 'btn', purpose: 'кнопка' },
+      { name: 'cards', purpose: 'сетка' },
+      { name: 'card', purpose: 'карточка' },
+      { name: 'photo', purpose: 'фото' },
+      { name: 'footer', purpose: 'подвал' },
+    ],
+    interactions: [
+      { id: 'cta', behavior: 'плавно прокручивает к #contact' },
+      { id: 'order', behavior: 'увеличивает счётчик #orders' },
+    ],
+    images: [{ key: 'hero', query: 'bread bakery', alt: 'Свежий хлеб на прилавке' }],
+  });
+}
+
+function buildCrewRole(request: LlmRequest): string {
+  const system = systemText(request);
+  if (system.includes('You are the COPYWRITER')) {
+    const html = `<section id="hero" class="hero">
+  <div class="container">
+    <h1 class="hero-title">Хлеб, который пахнет утром</h1>
+    <p class="hero-text">Печём каждую ночь на закваске — к восьми утра всё уже на полках.</p>
+    <button id="cta" class="btn" type="button">Как нас найти</button>
+    <img src="asset:hero" alt="Свежий хлеб на прилавке" class="photo" />
+  </div>
+</section>
+<section id="menu">
+  <div class="container cards">
+    <article class="card"><h3>Деревенский</h3><p>Ржаная закваска, тмин, 36 часов брожения.</p></article>
+    <article class="card"><h3>Круассан</h3><p>81 слой сливочного масла и тонкая хрустящая корочка.</p></article>
+    <article class="card"><h3>Чиабатта</h3><p>Пористая, с оливковым маслом и морской солью.</p></article>
+  </div>
+</section>
+<section id="contact">
+  <div class="container">
+    <h2>Приходите</h2>
+    <p>Ул. Пекарей, 7 · каждый день с 7:00 до 20:00</p>
+    <button id="order" class="btn" type="button">Отложить батон</button>
+    <p>Отложено сегодня: <b id="orders">0</b></p>
+  </div>
+</section>
+<footer class="footer"><div class="container">© Тёплый хлеб</div></footer>`;
+    return JSON.stringify({ files: [{ path: 'page.html', content: html }] });
+  }
+  if (system.includes('You are the DESIGNER')) {
+    const css = `.container { width: min(1080px, 92vw); margin: 0 auto; }
+.hero { padding: 72px 0 48px; }
+.hero-title { font-size: clamp(36px, 6vw, 72px); line-height: 1.05; margin: 0 0 16px; letter-spacing: -0.02em; }
+.hero-text { font-size: 20px; color: var(--muted); max-width: 560px; }
+.btn { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 999px; padding: 14px 24px; font: inherit; font-weight: 600; cursor: pointer; }
+.photo { margin-top: 32px; border-radius: var(--radius); aspect-ratio: 16 / 9; object-fit: cover; width: 100%; }
+#menu { padding: 48px 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+.card { background: var(--surface); border-radius: var(--radius); padding: 22px; box-shadow: 0 1px 0 rgba(0,0,0,.06); }
+#contact { padding: 56px 0; background: var(--surface); }
+.footer { padding: 24px 0; color: var(--muted); }
+`;
+    return JSON.stringify({ files: [{ path: 'styles.css', content: css }] });
+  }
+  if (system.includes('You are the DEVELOPER')) {
+    const js = `const cta = document.getElementById('cta');
+const contact = document.getElementById('contact');
+if (cta && contact) cta.addEventListener('click', () => contact.scrollIntoView({ behavior: 'smooth' }));
+const order = document.getElementById('order');
+const orders = document.getElementById('orders');
+let count = 0;
+if (order && orders) order.addEventListener('click', () => { count += 1; orders.textContent = String(count); });
+`;
+    return JSON.stringify({ files: [{ path: 'app.js', content: js }] });
+  }
+  const css = `@media (max-width: 720px) {
+  .hero { padding: 40px 0 28px; }
+  .hero-text { font-size: 17px; }
+  .cards { grid-template-columns: 1fr; }
+}
+.btn:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+.btn { transition: transform .15s ease; }
+.btn:hover { transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+`;
+  return JSON.stringify({ files: [{ path: 'polish.css', content: css }] });
+}
+
 function buildCodeBundle(request: LlmRequest): string {
+  if (/You are the (COPYWRITER|DESIGNER|DEVELOPER|HELPER)/.test(systemText(request))) return buildCrewRole(request);
   if (systemText(request).includes('"path":"section.html"')) return buildTeamSection(request);
   const prompt = latestUser(request.messages);
   const palette = PALETTES[request.model.id] ?? PALETTES['demo-atelier']!;
@@ -374,7 +486,13 @@ export class MockProvider implements ModelProvider {
     if (request.purpose === 'code' || request.purpose === 'repair') {
       text = buildCodeBundle(request);
     } else if (request.purpose === 'review') {
-      text = systemText(request).includes('vertical sections') ? buildTeamPlan(request) : buildReview(request);
+      text = systemText(request).includes('vertical sections')
+        ? buildTeamPlan(request)
+        : systemText(request).includes('one shared contract')
+          ? buildCrewContract()
+          : buildReview(request);
+    } else if (systemText(request).includes('общей песочнице')) {
+      text = buildCrewLobby(request);
     } else {
       text = buildChatAnswer(request);
     }

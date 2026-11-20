@@ -8,7 +8,28 @@ import type {
   TeamPlan,
   TeamSection,
   ValidationResult,
+  CrewContract,
+  CrewImage,
+  CrewMessage,
+  CrewRole,
+  CrewState,
 } from '../types.js';
+import {
+  assignRoles,
+  buildContractMessages,
+  buildLobbyMessages,
+  buildRoleMessages,
+  cleanLobbyReply,
+  crewBaseCss,
+  fallbackContract,
+  mergeCrew,
+  parseContract,
+  parseRoleOutput,
+  roleFromText,
+  rolesFor,
+  ROLE_INFO,
+} from './crew.js';
+import { findCommonsImage } from './images.js';
 import {
   baseCss,
   buildPlanMessages,
@@ -87,10 +108,10 @@ export class CodeDirector {
     this.hub = deps.hub;
   }
 
-  async create(userId: string, brief: string, mode: 'team' | 'arena' = 'team'): Promise<CodeProject> {
+  async create(userId: string, brief: string, mode: 'crew' | 'team' | 'arena' = 'crew'): Promise<CodeProject> {
     const selectionStarted = performance.now();
     const classification = this.router.classify(brief);
-    const team = this.router.selectTeam('code', 3, { estimatedTokens: classification.estimatedTokens });
+    const team = this.router.selectTeam('code', mode === 'crew' ? 4 : 3, { estimatedTokens: classification.estimatedTokens });
     if (team.length < 2) {
       throw new Error(
         'Для Code Mode нужны минимум 2 доступные модели. Добавьте второй провайдер/ключ или включите MOCK_PROVIDER.',
@@ -112,9 +133,15 @@ export class CodeDirector {
       brief,
       mode,
       team: null,
+      crew: null,
       teamResultBranchId: null,
       status: 'planning',
-      phase: mode === 'team' ? 'Агенты подключаются к общей зоне' : 'Режиссёр собирает команду',
+      phase:
+        mode === 'crew'
+          ? 'Агенты собираются в песочнице'
+          : mode === 'team'
+            ? 'Агенты подключаются к общей зоне'
+            : 'Режиссёр собирает команду',
       task: classification.task,
       classificationConfidence: classification.confidence,
       selectedBranchId: null,
@@ -143,9 +170,11 @@ export class CodeDirector {
     });
 
     setImmediate(() => {
-      void (mode === 'team'
-        ? this.runTeam(project, team, reviewer, controller)
-        : this.run(project, team, reviewer, controller));
+      void (mode === 'crew'
+        ? this.runCrew(project, team, reviewer, controller)
+        : mode === 'team'
+          ? this.runTeam(project, team, reviewer, controller)
+          : this.run(project, team, reviewer, controller));
     });
 
     return project;
@@ -351,6 +380,289 @@ export class CodeDirector {
       this.controllers.delete(project.id);
       // The final persisted project already carries any drafts of failed branches.
       this.drafts.delete(project.id);
+    }
+  }
+
+  private crewSay(project: CodeProject, from: string, author: string, color: string, text: string): void {
+    const message: CrewMessage = { id: randomUUID(), from, author, color, text, at: now() };
+    project.crew!.chat.push(message);
+    this.hub.publish(project.id, 'crew.chat', { message });
+  }
+
+  private crewStage(project: CodeProject, stage: CrewState['stage']): void {
+    project.crew!.stage = stage;
+    this.hub.publish(project.id, 'crew.stage', { stage });
+  }
+
+  /**
+   * Crew mode: agents gather in a sandbox and agree on roles in their own
+   * words, the director writes one shared contract and finds photos, then
+   * every agent works on the SAME page at once: text, design, functionality,
+   * and a helper that polishes and takes over a role that fails.
+   */
+  private async runCrew(
+    project: CodeProject,
+    team: ModelPublic[],
+    reviewer: ModelPublic | null,
+    controller: AbortController,
+  ): Promise<void> {
+    const signal = controller.signal;
+    project.crew = { stage: 'lobby', chat: [], roles: {}, contract: null, images: [], baseCss: '' };
+    const crew = project.crew;
+    const director = reviewer ?? team[0] ?? null;
+    try {
+      this.hub.publish(project.id, 'crew.stage', { stage: 'lobby' });
+
+      // 1. Everyone joins the sandbox.
+      for (const branch of project.branches) {
+        if (signal.aborted) break;
+        branch.projectId = project.id;
+        branch.status = 'queued';
+        branch.detail = 'в песочнице';
+        this.publishStatus(branch);
+        this.record(branch, 'join', `${branch.modelLabel} зашла в песочницу`, 'info');
+        this.hub.publish(project.id, 'team.join', { branchId: branch.id });
+        await abortableDelay(400, signal);
+      }
+
+      // 2. Each agent speaks for itself: which role it takes and one idea.
+      const available = rolesFor(project.branches.length);
+      this.crewSay(project, 'director', 'Директор', '#ffffff', `Задача: «${project.brief.slice(0, 160)}». Роли: ${available.map((role) => ROLE_INFO[role].word).join(', ')}. Кто что берёт?`);
+      const requests: Record<string, CrewRole | null> = {};
+      for (const branch of project.branches) {
+        if (signal.aborted) break;
+        branch.detail = 'говорит в песочнице';
+        this.publishStatus(branch);
+        let text = '';
+        try {
+          const reply = await this.router.complete({
+            messages: buildLobbyMessages(project.brief, branch.modelLabel, available, crew.chat),
+            purpose: 'chat',
+            task: 'chat',
+            preferredModelId: branch.modelId,
+            signal,
+            maxTokens: 700,
+            temperature: 0.7,
+            maxAttempts: 2,
+          });
+          text = cleanLobbyReply(reply.text);
+        } catch (error) {
+          if (signal.aborted) throw error;
+        }
+        requests[branch.id] = text ? roleFromText(text) : null;
+        this.crewSay(project, branch.id, branch.modelLabel, branch.modelColor, text || '(не ответила вовремя — роль назначит директор)');
+        branch.detail = 'в песочнице';
+        this.publishStatus(branch);
+      }
+      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+      // 3. Director settles roles: what each agent asked for, first come first served.
+      crew.roles = assignRoles(project.branches.map((branch) => branch.id), requests);
+      this.hub.publish(project.id, 'crew.roles', { roles: crew.roles });
+      const summary = project.branches
+        .map((branch) => `${branch.modelLabel} — ${ROLE_INFO[crew.roles[branch.id]!].word}`)
+        .join(', ');
+      this.crewSay(project, 'director', 'Директор', '#ffffff', `Договорились: ${summary}. Пишу общий контракт и переношу всех на холст.`);
+      for (const branch of project.branches) {
+        const role = crew.roles[branch.id]!;
+        branch.detail = `роль: ${ROLE_INFO[role].title.toLowerCase()}`;
+        this.publishStatus(branch);
+        this.record(branch, 'role', `Роль: ${ROLE_INFO[role].title} (${ROLE_INFO[role].file})`, 'info');
+      }
+
+      // 4. One shared contract (structure, classes, interactions, photos) for everyone.
+      this.crewStage(project, 'contract');
+      this.phase(project, 'Директор пишет общий контракт');
+      let contract: CrewContract | null = null;
+      if (director) {
+        try {
+          const result = await this.router.complete({
+            messages: buildContractMessages(project.brief, crew.chat),
+            purpose: 'review',
+            task: 'reasoning',
+            preferredModelId: director.id,
+            signal,
+            maxTokens: 2_000,
+            temperature: 0.3,
+            maxAttempts: 2,
+          });
+          contract = parseContract(result.text, project.brief, result.model.label);
+        } catch (error) {
+          if (signal.aborted) throw error;
+        }
+      }
+      contract ??= fallbackContract(project.brief);
+      crew.contract = contract;
+      crew.baseCss = crewBaseCss(contract);
+      if (contract.images.length) {
+        this.phase(project, 'Ищем свободные фото в Wikimedia Commons');
+        const found = await Promise.all(
+          contract.images.map((image) =>
+            findCommonsImage(image.key, image.query, image.alt, signal).catch(() => null),
+          ),
+        );
+        crew.images = found.filter((image): image is CrewImage => Boolean(image));
+        const names = crew.images.map((image) => `«${image.title}» (${image.license})`).join(', ');
+        this.crewSay(
+          project,
+          'director',
+          'Директор',
+          '#ffffff',
+          crew.images.length ? `Нашёл фото: ${names}.` : 'Подходящих свободных фото не нашлось — обойдёмся без них.',
+        );
+      }
+      this.hub.publish(project.id, 'crew.contract', { contract, images: crew.images, baseCss: crew.baseCss });
+      await this.persist(project);
+
+      // 5. Everyone on the canvas: same page, own layer.
+      this.crewStage(project, 'canvas');
+      project.status = 'generating';
+      project.phase = `${project.branches.length} агента собирают один сайт`;
+      this.hub.publish(project.id, 'project.status', { status: project.status, phase: project.phase });
+      const parts: Partial<Record<CrewRole, string | null>> = {};
+      await Promise.all(
+        project.branches.map(async (branch) => {
+          const role = crew.roles[branch.id]!;
+          parts[role] = await this.runRole(project, branch, role, signal);
+          project.totalOutputTokens = project.branches.reduce((sum, entry) => sum + entry.usage.outputTokens, 0);
+          await this.persist(project);
+        }),
+      );
+      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+      // 6. Someone who finished takes over a role that failed (helper first).
+      const missing = rolesFor(project.branches.length).filter((role) => role !== 'helper' && !parts[role]);
+      const helpers = project.branches
+        .filter((branch) => branch.status === 'ready')
+        .sort((a, b) => Number(crew.roles[b.id] === 'helper') - Number(crew.roles[a.id] === 'helper'));
+      if (missing.length && helpers.length) {
+        this.phase(project, 'Помощник подхватывает упавшую роль');
+        await Promise.all(
+          missing.map(async (role, index) => {
+            const helper = helpers[index % helpers.length]!;
+            const failed = project.branches.find((branch) => crew.roles[branch.id] === role);
+            const branch: Branch = {
+              ...this.newBranch({ id: helper.modelId, label: helper.modelLabel, color: helper.modelColor } as ModelPublic, now()),
+              projectId: project.id,
+            };
+            project.branches.push(branch);
+            crew.roles[branch.id] = role;
+            if (failed) this.record(failed, 'handoff', `Роль «${ROLE_INFO[role].title}» передана ${helper.modelLabel}`, 'warn');
+            this.crewSay(project, helper.id, helper.modelLabel, helper.modelColor, `Беру на себя «${ROLE_INFO[role].word}» вместо ${failed?.modelLabel ?? 'коллеги'}.`);
+            this.hub.publish(project.id, 'project', { project });
+            parts[role] = await this.runRole(project, branch, role, signal);
+            await this.persist(project);
+          }),
+        );
+        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      }
+
+      // 7. Assemble, validate and review the one site.
+      this.crewStage(project, 'merge');
+      this.phase(project, 'Собираем слои в один сайт');
+      const merged = mergeCrew(contract, parts, crew.images);
+      const result: Branch = {
+        ...this.newBranch({ id: 'team', label: 'Команда', color: '#c8ff4d' } as ModelPublic, now()),
+        projectId: project.id,
+        modelId: 'team',
+        status: 'validating',
+        detail: 'собирает слои',
+      };
+      project.branches.push(result);
+      project.teamResultBranchId = result.id;
+      this.hub.publish(project.id, 'project', { project });
+      for (const problem of merged.problems) this.record(result, 'merge', problem, 'warn');
+      await this.applyBundle(project, result, { name: contract.name, kind: 'static', entry: 'index.html', files: merged.files, notes: '' });
+      const validation = await this.validate(project, result, signal);
+      for (const problem of merged.problems) validation.warnings.push(problem);
+      result.validation = validation;
+      result.review = await this.reviewBranch(project, result, director, signal);
+      result.score = scoreBranch(result);
+      result.status = 'selected';
+      result.detail = validation.ok ? 'сайт собран' : 'собран с ошибками';
+      this.publishStatus(result);
+      this.hub.publish(project.id, 'branch.complete', { branch: result });
+
+      const ok = validation.ok && merged.problems.length === 0;
+      this.crewStage(project, 'done');
+      project.selectedBranchId = result.id;
+      project.status = ok ? 'done' : 'failed';
+      project.phase = ok ? 'Команда собрала сайт' : 'Сайт собран с проблемами';
+      project.error = ok ? null : [...validation.errors, ...merged.problems].slice(0, 3).join('; ') || null;
+      await this.persist(project);
+      this.hub.publish(project.id, 'selected', {
+        branchId: result.id,
+        score: result.score,
+        valid: ok,
+        reason: ok ? `Сайт собран; ревью ${result.review?.score ?? '—'}/100.` : 'Сайт собран, но есть проблемы — см. диагностику.',
+        comparison: [],
+      });
+      if (!ok && project.error) this.hub.publish(project.id, 'error', { message: project.error });
+      this.hub.publish(project.id, 'done', { projectId: project.id });
+    } catch (error) {
+      const aborted = signal.aborted || isAbortError(error);
+      if (!aborted) console.error('[director] crew project failed', error);
+      project.status = aborted ? 'cancelled' : 'failed';
+      project.phase = aborted ? 'Остановлено пользователем' : 'Ошибка режиссёра';
+      project.error = aborted ? null : error instanceof Error ? error.message : 'Неизвестная ошибка режиссёра';
+      for (const branch of project.branches) {
+        if (!['ready', 'failed', 'selected'].includes(branch.status)) {
+          branch.status = 'failed';
+          branch.error = aborted ? 'Остановлено пользователем' : project.error;
+        }
+      }
+      await this.persist(project).catch(() => undefined);
+      if (aborted) this.hub.publish(project.id, 'cancelled', {});
+      else this.hub.publish(project.id, 'error', { message: project.error });
+      this.hub.publish(project.id, 'done', { projectId: project.id });
+    } finally {
+      this.controllers.delete(project.id);
+      this.drafts.delete(project.id);
+    }
+  }
+
+  /** One agent writes its layer of the shared page; one retry if unusable. */
+  private async runRole(project: CodeProject, branch: Branch, role: CrewRole, signal: AbortSignal): Promise<string | null> {
+    const crew = project.crew!;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) {
+          branch.repairRound = attempt;
+          this.record(branch, 'repair', 'Ответ без нужного файла — пишу заново', 'warn');
+        }
+        const raw = await this.streamBranch(
+          project,
+          branch,
+          buildRoleMessages(project.brief, role, crew.contract!, crew.images, crew.chat, branch.modelLabel),
+          signal,
+          `${ROLE_INFO[role].title.toLowerCase()} · ${ROLE_INFO[role].file}`,
+        );
+        const content = parseRoleOutput(raw, role);
+        if (!content) continue;
+        await this.applyBundle(project, branch, {
+          name: ROLE_INFO[role].title,
+          kind: 'static',
+          entry: ROLE_INFO[role].file,
+          files: [makeBranchFile(ROLE_INFO[role].file, content)],
+          notes: '',
+        });
+        branch.status = 'ready';
+        branch.detail = `${ROLE_INFO[role].title.toLowerCase()} готов`;
+        this.record(branch, 'ready', `${ROLE_INFO[role].file} написан`, 'success');
+        this.publishStatus(branch);
+        this.hub.publish(project.id, 'branch.complete', { branch });
+        return content;
+      }
+      throw new Error(`Модель дважды не вернула ${ROLE_INFO[role].file}`);
+    } catch (error) {
+      if (signal.aborted || isAbortError(error)) throw error;
+      branch.status = 'failed';
+      branch.detail = 'ошибка';
+      branch.error = error instanceof Error ? error.message : 'Неизвестная ошибка';
+      this.record(branch, 'error', branch.error.slice(0, 280), 'error');
+      this.publishStatus(branch);
+      this.hub.publish(project.id, 'branch.complete', { branch });
+      return null;
     }
   }
 

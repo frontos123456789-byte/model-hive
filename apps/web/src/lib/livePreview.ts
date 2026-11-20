@@ -1,4 +1,4 @@
-import type { LiveFile, TeamPlan } from '../types';
+import type { CrewRole, CrewState, LiveFile, TeamPlan } from '../types';
 
 /**
  * Live preview of a branch while the model is still streaming it.
@@ -62,7 +62,8 @@ function currentCssSelector(css: string): string | null {
   const brace = css.lastIndexOf('{');
   if (brace < 0) return null;
   const before = css.slice(0, brace);
-  const start = Math.max(before.lastIndexOf('}'), before.lastIndexOf(';'), before.lastIndexOf('*/'));
+  // "{" is a delimiter too, so rules nested in @media resolve to their own selector.
+  const start = Math.max(before.lastIndexOf('}'), before.lastIndexOf(';'), before.lastIndexOf('{'), before.lastIndexOf('*/'));
   const selector = before
     .slice(start + 1)
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -178,6 +179,65 @@ export function buildTeamDocument(
   const html = `<!doctype html><html lang="${plan.lang}"><head><meta charset="utf-8"><title>${escapeAttr(plan.name)}</title>${styles
     .map((css) => `<style>${escapeStyle(css)}</style>`)
     .join('')}<style>${liveOnly}</style></head><body><main>${sections.join('')}</main></body></html>`;
+  return { html, targets };
+}
+
+const ROLE_FILE: Record<CrewRole, string> = {
+  copy: 'page.html',
+  design: 'styles.css',
+  code: 'app.js',
+  helper: 'polish.css',
+};
+
+export interface CrewAgentInput {
+  id: string;
+  role: CrewRole | undefined;
+  liveFiles?: LiveFile[];
+  files: { path: string; content: string }[];
+  activeFile: string | null;
+}
+
+function agentFile(agent: CrewAgentInput | undefined, role: CrewRole): LiveFile | null {
+  if (!agent) return null;
+  const files: LiveFile[] = agent.liveFiles?.length
+    ? agent.liveFiles
+    : agent.files.map((file) => ({ path: file.path, content: file.content, complete: true }));
+  return files.find((file) => file.path.trim() === ROLE_FILE[role]) ?? null;
+}
+
+/**
+ * Crew mode: ONE page built by roles at the same time — the copywriter's
+ * HTML, the designer's CSS and the helper's polish layered together. Until the
+ * copywriter has written anything, the contract's sections stand in as empty
+ * placeholders so the designer's work is already visible.
+ */
+export function buildCrewDocument(crew: CrewState, agents: CrewAgentInput[]): TeamDocument {
+  if (!crew.contract) return { html: null, targets: [] };
+  // For each role the most recent agent holding it (a helper may have taken over).
+  const byRole = (role: CrewRole) => [...agents].reverse().find((agent) => agent.role === role && agentFile(agent, role)?.content) ?? [...agents].reverse().find((agent) => agent.role === role);
+  const copy = agentFile(byRole('copy'), 'copy');
+  const design = agentFile(byRole('design'), 'design');
+  const helper = agentFile(byRole('helper'), 'helper');
+  let body = copy?.content ? sectionInner(copy.content).replace(/<style\b[\s\S]*?(<\/style>|$)/gi, '') : '';
+  body = body.replace(/asset:([a-z0-9-]+)/gi, (whole, key: string) => crew.images.find((image) => image.key === key)?.dataUri ?? whole);
+  if (!body.trim()) {
+    body = crew.contract.sections
+      .map((section) => `<section id="${escapeAttr(section.id)}" data-mh-pending data-title="${escapeAttr(section.title)}" style="--mh-owner:#888"></section>`)
+      .join('');
+  }
+  const liveOnly = `svg{max-height:min(60vh,420px)}[data-mh-pending]{min-height:160px;margin:14px;border:2px dashed color-mix(in srgb,var(--mh-owner) 55%,transparent);border-radius:14px;display:grid;place-items:center}[data-mh-pending]::before{content:attr(data-title);font:600 14px/1.4 system-ui,sans-serif;color:var(--mh-owner);opacity:.8}`;
+  const styles = [crew.baseCss, design?.content ?? '', helper?.content ?? ''];
+  const html = `<!doctype html><html lang="${crew.contract.lang}"><head><meta charset="utf-8"><title>${escapeAttr(crew.contract.name)}</title>${styles
+    .map((css) => `<style>${escapeStyle(css)}</style>`)
+    .join('')}<style>${liveOnly}</style></head><body>${body}</body></html>`;
+
+  const targets: PlacedTarget[] = [];
+  for (const agent of agents) {
+    if (!agent.role) continue;
+    const file = agentFile(agent, agent.role);
+    const target = file ? cursorTarget([file], agent.activeFile ?? file.path) : { mode: 'none' as const, selector: null };
+    targets.push({ ...target, mode: target.mode === 'none' ? 'html' : target.mode, id: agent.id, scope: null });
+  }
   return { html, targets };
 }
 

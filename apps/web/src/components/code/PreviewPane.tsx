@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import type { Branch, CodeProject, SandboxCapabilities, SandboxState } from '../../types';
-import { LiveFrame, TeamZone } from './LiveFrame';
+import { CrewZone, LiveFrame, TeamZone } from './LiveFrame';
 
 type Viewport = 'desktop' | 'tablet' | 'mobile';
 
@@ -71,14 +71,23 @@ export function PreviewPane({
   const teamResult = project?.teamResultBranchId
     ? project.branches.find((entry) => entry.id === project.teamResultBranchId)
     : undefined;
-  if (project?.mode === 'team' && !(teamResult && teamResult.files.length > 0)) {
+  if ((project?.mode === 'team' || project?.mode === 'crew') && !(teamResult && teamResult.files.length > 0)) {
     const writingCount = project.branches.filter((entry) => ['writing', 'repairing'].includes(entry.status)).length;
+    const crewStage = project.crew?.stage ?? 'lobby';
+    const title =
+      project.mode === 'crew'
+        ? crewStage === 'lobby' || crewStage === 'contract'
+          ? 'песочница · обсуждаем роли'
+          : 'один холст · у каждого своя роль'
+        : project.team
+          ? `один сайт · ${project.team.sections.length} блока`
+          : 'общая рабочая зона';
     return (
       <section className="preview-pane">
         <div className="preview-head">
           <div className="preview-title">
-            <span className="eyebrow">TEAM BUILD</span>
-            <strong>{project.team ? `один сайт · ${project.team.sections.length} блока` : 'общая рабочая зона'}</strong>
+            <span className="eyebrow">{project.mode === 'crew' ? 'CREW' : 'TEAM BUILD'}</span>
+            <strong>{title}</strong>
           </div>
           <div className="preview-actions">
             <div className="viewport-switcher" role="group" aria-label="Размер превью">
@@ -101,7 +110,11 @@ export function PreviewPane({
         </div>
         <div className={`preview-stage preview-stage--${viewport}`}>
           <div className="preview-frame-wrap preview-frame-wrap--team">
-            <TeamZone project={project} virtualWidth={VIRTUAL_WIDTH[viewport]} />
+            {project.mode === 'crew' ? (
+              <CrewZone project={project} virtualWidth={VIRTUAL_WIDTH[viewport]} />
+            ) : (
+              <TeamZone project={project} virtualWidth={VIRTUAL_WIDTH[viewport]} />
+            )}
           </div>
         </div>
         <div className="preview-foot">
