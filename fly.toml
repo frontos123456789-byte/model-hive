@@ -14,6 +14,10 @@ primary_region = "fra"
   DATA_DIR = "/data"
   SERVE_WEB = "false"
   SANDBOX_MODE = "off"
+  # Public origin: the SPA on Vercel proxies /api here, so both are the Vercel URL.
+  APP_URL = "https://model-hive.vercel.app"
+  WEB_ORIGIN = "https://model-hive.vercel.app"
+  OPENROUTER_SITE_URL = "https://model-hive.vercel.app"
 
 [[mounts]]
   source = "model_hive_data"
