@@ -105,9 +105,12 @@ function LiveCanvas({
   const frameHeight = fit ? Math.max(size.height / scale, docHeight) : size.height / scale;
   const offsetX = fit ? Math.max(0, (size.width - virtualWidth * scale) / 2) : 0;
   const present = agents.filter((agent) => agent.present);
+  // Team view: when the page is taller than the zone even when scaled down, the zone scrolls.
+  const contentHeight = fit ? Math.max(size.height, docHeight * scale) : size.height;
 
   return (
     <div className={`live-frame ${compact ? 'live-frame--compact' : ''} ${fit ? 'live-frame--fit' : ''}`} ref={wrapRef}>
+      <div className="live-frame-content" style={{ height: contentHeight || '100%' }}>
       <iframe
         ref={frameRef}
         className="live-frame-iframe"
@@ -136,7 +139,7 @@ function LiveCanvas({
             className={[
               'model-cursor',
               typing && agent.writing ? 'model-cursor--typing' : '',
-              y > size.height - 44 ? 'model-cursor--above' : '',
+              y > contentHeight - 44 ? 'model-cursor--above' : '',
               x > size.width - 170 ? 'model-cursor--left' : '',
             ].join(' ')}
             style={{ '--cursor-color': agent.color, transform: `translate(${x}px, ${y}px)` } as React.CSSProperties}
@@ -152,6 +155,7 @@ function LiveCanvas({
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

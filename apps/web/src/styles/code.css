@@ -2231,6 +2231,14 @@
 
 .live-frame--fit {
   background: transparent;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.live-frame-content {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
 }
 
 .live-frame--fit .live-frame-waiting {

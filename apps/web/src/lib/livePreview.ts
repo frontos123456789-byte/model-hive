@@ -173,7 +173,8 @@ export function buildTeamDocument(
     const pending = inner.trim() ? '' : ' data-mh-pending';
     return `<section id="sec-${section.id}" class="mh-section"${pending} data-title="${escapeAttr(section.title)}" style="--mh-owner:${escapeAttr(color)}">${inner}</section>`;
   });
-  const liveOnly = `[data-mh-pending]{min-height:180px;margin:14px;border:2px dashed color-mix(in srgb,var(--mh-owner) 55%,transparent);border-radius:14px;display:grid;place-items:center}[data-mh-pending]::before{content:attr(data-title);font:600 14px/1.4 system-ui,sans-serif;color:var(--mh-owner);opacity:.8}`;
+  // Live view only: half-written pages often contain SVGs whose size rules are not written yet.
+  const liveOnly = `svg{max-height:min(60vh,420px)}[data-mh-pending]{min-height:180px;margin:14px;border:2px dashed color-mix(in srgb,var(--mh-owner) 55%,transparent);border-radius:14px;display:grid;place-items:center}[data-mh-pending]::before{content:attr(data-title);font:600 14px/1.4 system-ui,sans-serif;color:var(--mh-owner);opacity:.8}`;
   const html = `<!doctype html><html lang="${plan.lang}"><head><meta charset="utf-8"><title>${escapeAttr(plan.name)}</title>${styles
     .map((css) => `<style>${escapeStyle(css)}</style>`)
     .join('')}<style>${liveOnly}</style></head><body><main>${sections.join('')}</main></body></html>`;
