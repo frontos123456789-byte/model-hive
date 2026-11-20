@@ -168,11 +168,36 @@ export interface ValidationResult {
   checks: { name: string; ok: boolean; detail: string }[];
 }
 
+export interface TeamSection {
+  id: string;
+  title: string;
+  task: string;
+  /** Branch (agent) that owns this section. */
+  agentBranchId: string;
+}
+
+export interface TeamPlan {
+  name: string;
+  lang: 'ru' | 'en';
+  font: 'sans' | 'serif' | 'mono';
+  palette: { bg: string; surface: string; text: string; muted: string; accent: string; accentText: string };
+  sections: TeamSection[];
+  /** Model that produced the plan, or "fallback". */
+  planner: string;
+  /** Shared stylesheet every section builds on (sent to clients for the live view). */
+  baseCss?: string;
+}
+
 export interface CodeProject {
   id: string;
   userId: string;
   title: string;
   brief: string;
+  /** "team": agents build one page together. Missing on older arena projects. */
+  mode?: 'team' | 'arena';
+  team?: TeamPlan | null;
+  /** Branch holding the merged team result. */
+  teamResultBranchId?: string | null;
   status: 'planning' | 'generating' | 'validating' | 'reviewing' | 'repairing' | 'done' | 'failed' | 'cancelled';
   phase: string;
   task: TaskKind;

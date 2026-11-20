@@ -165,6 +165,23 @@ export interface Branch {
   liveFiles?: LiveFile[];
 }
 
+export interface TeamSection {
+  id: string;
+  title: string;
+  task: string;
+  agentBranchId: string;
+}
+
+export interface TeamPlan {
+  name: string;
+  lang: 'ru' | 'en';
+  font: 'sans' | 'serif' | 'mono';
+  palette: Record<string, string>;
+  sections: TeamSection[];
+  planner: string;
+  baseCss?: string;
+}
+
 export interface LiveFile {
   path: string;
   content: string;
@@ -184,6 +201,10 @@ export interface CodeProject {
   id: string;
   title: string;
   brief: string;
+  /** "team": agents build one page together (default). Older projects are arena. */
+  mode?: 'team' | 'arena';
+  team?: TeamPlan | null;
+  teamResultBranchId?: string | null;
   status: 'planning' | 'generating' | 'validating' | 'reviewing' | 'repairing' | 'done' | 'failed' | 'cancelled';
   phase: string;
   task: TaskKind;

@@ -13,8 +13,8 @@ import {
   Terminal,
 } from 'lucide-react';
 import { api } from '../../lib/api';
-import type { Branch, SandboxCapabilities, SandboxState } from '../../types';
-import { LiveFrame } from './LiveFrame';
+import type { Branch, CodeProject, SandboxCapabilities, SandboxState } from '../../types';
+import { LiveFrame, TeamZone } from './LiveFrame';
 
 type Viewport = 'desktop' | 'tablet' | 'mobile';
 
@@ -27,11 +27,13 @@ function isLive(branch: Branch): boolean {
 
 export function PreviewPane({
   projectId,
+  project,
   branch,
   allBranches,
   capabilities,
 }: {
   projectId: string;
+  project?: CodeProject;
   branch: Branch | null;
   allBranches: Branch[];
   capabilities: SandboxCapabilities | null;
@@ -64,6 +66,54 @@ export function PreviewPane({
   // Branches whose page is being streamed right now (or has a draft but no final files yet).
   const liveBranches = useMemo(() => allBranches.filter(isLive), [allBranches]);
   const [layout, setLayout] = useState<'all' | 'single'>('all');
+
+  // Team mode: one shared zone until the merged site exists.
+  const teamResult = project?.teamResultBranchId
+    ? project.branches.find((entry) => entry.id === project.teamResultBranchId)
+    : undefined;
+  if (project?.mode === 'team' && !(teamResult && teamResult.files.length > 0)) {
+    const writingCount = project.branches.filter((entry) => ['writing', 'repairing'].includes(entry.status)).length;
+    return (
+      <section className="preview-pane">
+        <div className="preview-head">
+          <div className="preview-title">
+            <span className="eyebrow">TEAM BUILD</span>
+            <strong>{project.team ? `один сайт · ${project.team.sections.length} блока` : 'общая рабочая зона'}</strong>
+          </div>
+          <div className="preview-actions">
+            <div className="viewport-switcher" role="group" aria-label="Размер превью">
+              <button className={viewport === 'desktop' ? 'active' : ''} onClick={() => setViewport('desktop')} aria-label="Desktop">
+                <Monitor size={14} />
+              </button>
+              <button className={viewport === 'tablet' ? 'active' : ''} onClick={() => setViewport('tablet')} aria-label="Tablet">
+                <Tablet size={14} />
+              </button>
+              <button className={viewport === 'mobile' ? 'active' : ''} onClick={() => setViewport('mobile')} aria-label="Mobile">
+                <Smartphone size={14} />
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="browser-chrome">
+          <span className="browser-dots"><i /><i /><i /></span>
+          <span className="browser-url">modelhive://team/{project.team?.name ?? 'zone'}</span>
+          <span className="browser-lock browser-lock--on">{writingCount > 0 ? `${writingCount} пишут` : 'live'}</span>
+        </div>
+        <div className={`preview-stage preview-stage--${viewport}`}>
+          <div className="preview-frame-wrap preview-frame-wrap--team">
+            <TeamZone project={project} virtualWidth={VIRTUAL_WIDTH[viewport]} />
+          </div>
+        </div>
+        <div className="preview-foot">
+          <div className="preview-security">
+            <span className="security-dot" />
+            <span>iframe sandbox · CSP: connect-src none · JS включится после сборки</span>
+          </div>
+          <span className="preview-mode">{project.phase}</span>
+        </div>
+      </section>
+    );
+  }
 
   if (!branch) {
     return (

@@ -104,18 +104,18 @@ function CodeLanding() {
       <div className="landing-scroll">
         <section className="landing-hero">
           <div className="landing-copy">
-            <span className="eyebrow"><Sparkles size={13} /> MULTI-AGENT CODE ARENA</span>
+            <span className="eyebrow"><Sparkles size={13} /> MULTI-AGENT TEAM</span>
             <h2>
               Опишите идею.
               <br />
-              <span>Три модели построят её параллельно.</span>
+              <span>Команда моделей соберёт её вместе.</span>
             </h2>
             <p>
-              Режиссёр выбирает команду за доли секунды, изолирует каждую ветку, проверяет результат
-              и отдаёт лучшую версию. Не склейку. Не лотерею. Проверенный результат.
+              Режиссёр делит сайт на блоки, каждый агент берёт свой, и все вместе собирают одну страницу
+              у вас на глазах. Затем блоки склеиваются, проверяются и проходят ревью.
             </p>
             <div className="landing-trust">
-              <span><GitBranch size={14} /> изолированные ветки</span>
+              <span><GitBranch size={14} /> один сайт · свой блок у каждого</span>
               <span><ScanSearch size={14} /> валидация + ревью</span>
               <span><LockKeyhole size={14} /> код только в sandbox</span>
             </div>
@@ -149,7 +149,7 @@ function CodeLanding() {
               <span className="eyebrow">NEW BUILD</span>
               <h3>Что построим?</h3>
             </div>
-            <span className="code-new-count">{availableModels.length >= 2 ? '2–3 модели · параллельно' : 'нужно ≥ 2 моделей'}</span>
+            <span className="code-new-count">{availableModels.length >= 2 ? '2–3 агента · одна страница' : 'нужно ≥ 2 моделей'}</span>
           </div>
           <textarea
             value={brief}

@@ -5,8 +5,21 @@ import type {
   ModelActivity,
   ModelPublic,
   ReviewResult,
+  TeamPlan,
+  TeamSection,
   ValidationResult,
 } from '../types.js';
+import {
+  baseCss,
+  buildPlanMessages,
+  buildSectionMessages,
+  fallbackPlan,
+  mergeTeam,
+  parsePlan,
+  parseSectionPart,
+  type SectionPart,
+} from './team.js';
+import { makeBranchFile } from './workspace.js';
 import type { CodeProjectRepository } from '../repositories/codeProjects.js';
 import type { CodeEventHub } from './events.js';
 import type { ModelRouter } from '../routing/router.js';
@@ -22,6 +35,17 @@ const MAX_ACTIVITY = 40;
 
 function now(): string {
   return new Date().toISOString();
+}
+
+function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    }, { once: true });
+  });
 }
 
 function titleFromBrief(brief: string): string {
@@ -63,7 +87,7 @@ export class CodeDirector {
     this.hub = deps.hub;
   }
 
-  async create(userId: string, brief: string): Promise<CodeProject> {
+  async create(userId: string, brief: string, mode: 'team' | 'arena' = 'team'): Promise<CodeProject> {
     const selectionStarted = performance.now();
     const classification = this.router.classify(brief);
     const team = this.router.selectTeam('code', 3, { estimatedTokens: classification.estimatedTokens });
@@ -86,8 +110,11 @@ export class CodeDirector {
       userId,
       title: titleFromBrief(brief),
       brief,
+      mode,
+      team: null,
+      teamResultBranchId: null,
       status: 'planning',
-      phase: 'Режиссёр собирает команду',
+      phase: mode === 'team' ? 'Агенты подключаются к общей зоне' : 'Режиссёр собирает команду',
       task: classification.task,
       classificationConfidence: classification.confidence,
       selectedBranchId: null,
@@ -116,7 +143,9 @@ export class CodeDirector {
     });
 
     setImmediate(() => {
-      void this.run(project, team, reviewer, controller);
+      void (mode === 'team'
+        ? this.runTeam(project, team, reviewer, controller)
+        : this.run(project, team, reviewer, controller));
     });
 
     return project;
@@ -322,6 +351,220 @@ export class CodeDirector {
       this.controllers.delete(project.id);
       // The final persisted project already carries any drafts of failed branches.
       this.drafts.delete(project.id);
+    }
+  }
+
+  /**
+   * Team mode: agents join one shared workspace, a planner splits the page
+   * into sections, every agent streams its own section of the SAME page in
+   * parallel, then the parts are merged, validated and reviewed as one site.
+   */
+  private async runTeam(
+    project: CodeProject,
+    team: ModelPublic[],
+    reviewer: ModelPublic | null,
+    controller: AbortController,
+  ): Promise<void> {
+    const signal = controller.signal;
+    try {
+      // 1. Agents join the shared zone one by one (paced so each arrival is visible).
+      for (const branch of project.branches) {
+        if (signal.aborted) break;
+        branch.projectId = project.id;
+        branch.status = 'queued';
+        branch.detail = 'в общей зоне, ждёт план';
+        this.publishStatus(branch);
+        this.record(branch, 'join', `${branch.modelLabel} подключилась к общей зоне`, 'info');
+        this.hub.publish(project.id, 'team.join', { branchId: branch.id });
+        await abortableDelay(450, signal);
+      }
+
+      // 2. Plan: split the page into one section per agent and fix shared tokens.
+      this.phase(project, 'Режиссёр делит сайт на блоки');
+      const agentIds = project.branches.map((branch) => branch.id);
+      const planner = reviewer ?? team[0] ?? null;
+      let plan: TeamPlan | null = null;
+      if (planner) {
+        try {
+          const result = await this.router.complete({
+            messages: buildPlanMessages(project.brief, agentIds.length),
+            purpose: 'review',
+            task: 'reasoning',
+            preferredModelId: planner.id,
+            signal,
+            maxTokens: 1_200,
+            temperature: 0.3,
+            maxAttempts: 2,
+          });
+          plan = parsePlan(result.text, project.brief, agentIds, result.model.label);
+        } catch (error) {
+          if (signal.aborted) throw error;
+          console.warn('[director] team plan failed, using fallback', error instanceof Error ? error.message : error);
+        }
+      }
+      plan ??= fallbackPlan(project.brief, agentIds);
+      plan.baseCss = baseCss(plan);
+      project.team = plan;
+      this.hub.publish(project.id, 'team.plan', { plan });
+      for (const section of plan.sections) {
+        const branch = project.branches.find((entry) => entry.id === section.agentBranchId);
+        if (!branch) continue;
+        branch.detail = `задача: «${section.title}»`;
+        this.publishStatus(branch);
+        this.record(branch, 'task', `Взяла блок «${section.title}»: ${section.task}`, 'info');
+      }
+      await this.persist(project);
+
+      // 3. Everyone builds the same page at once, each in its own section.
+      project.status = 'generating';
+      project.phase = `${project.branches.length} агента собирают один сайт`;
+      this.hub.publish(project.id, 'project.status', { status: project.status, phase: project.phase });
+      const parts: Record<string, SectionPart | null> = {};
+      await Promise.all(
+        plan.sections.map(async (section) => {
+          const branch = project.branches.find((entry) => entry.id === section.agentBranchId)!;
+          parts[section.id] = await this.runSection(project, plan!, section, branch, signal);
+          project.totalOutputTokens = project.branches.reduce((sum, entry) => sum + entry.usage.outputTokens, 0);
+          await this.persist(project);
+        }),
+      );
+      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+
+      // 4. Merge into one site, then validate and review it as a whole.
+      const written = Object.values(parts).filter(Boolean).length;
+      if (written === 0) {
+        project.status = 'failed';
+        project.phase = 'Ни один агент не написал свой блок';
+        project.error = 'Все агенты завершились ошибкой. Проверьте лимиты и ключи и попробуйте снова.';
+        await this.persist(project);
+        this.hub.publish(project.id, 'error', { message: project.error });
+        this.hub.publish(project.id, 'done', { projectId: project.id });
+        return;
+      }
+      this.phase(project, 'Склеиваем блоки в один сайт');
+      const merged = mergeTeam(plan, parts);
+      const result: Branch = {
+        ...this.newBranch(
+          { id: 'team', label: 'Команда', color: '#c8ff4d' } as ModelPublic,
+          now(),
+        ),
+        projectId: project.id,
+        modelId: 'team',
+        status: 'validating',
+        detail: 'склеивает блоки',
+      };
+      project.branches.push(result);
+      project.teamResultBranchId = result.id;
+      this.hub.publish(project.id, 'project', { project });
+      for (const problem of merged.problems) this.record(result, 'merge', problem, 'warn');
+      this.record(result, 'merge', `Собрано из ${written} блоков: index.html, styles.css, app.js`, 'success');
+      await this.applyBundle(project, result, {
+        name: plan.name,
+        kind: 'static',
+        entry: 'index.html',
+        files: merged.files,
+        notes: '',
+      });
+      const validation = await this.validate(project, result, signal);
+      for (const problem of merged.problems) validation.warnings.push(problem);
+      result.validation = validation;
+      result.review = await this.reviewBranch(project, result, reviewer, signal);
+      result.score = scoreBranch(result);
+      result.status = 'selected';
+      result.detail = validation.ok ? `готово · ${written} из ${plan.sections.length} блоков` : 'готово с ошибками';
+      this.publishStatus(result);
+      this.hub.publish(project.id, 'branch.complete', { branch: result });
+
+      const ok = validation.ok && written === plan.sections.length;
+      project.selectedBranchId = result.id;
+      project.status = ok ? 'done' : 'failed';
+      project.phase = ok ? 'Команда собрала сайт' : 'Сайт собран с проблемами';
+      project.error = ok ? null : [...validation.errors, ...merged.problems].slice(0, 3).join('; ') || null;
+      await this.persist(project);
+      this.hub.publish(project.id, 'selected', {
+        branchId: result.id,
+        score: result.score,
+        valid: ok,
+        reason: ok
+          ? `Все ${written} блока собраны; ревью ${result.review?.score ?? '—'}/100.`
+          : 'Сайт собран, но есть проблемы — см. диагностику.',
+        comparison: [],
+      });
+      if (!ok && project.error) this.hub.publish(project.id, 'error', { message: project.error });
+      this.hub.publish(project.id, 'done', { projectId: project.id });
+    } catch (error) {
+      const aborted = signal.aborted || isAbortError(error);
+      if (!aborted) console.error('[director] team project failed', error);
+      project.status = aborted ? 'cancelled' : 'failed';
+      project.phase = aborted ? 'Остановлено пользователем' : 'Ошибка режиссёра';
+      project.error = aborted ? null : error instanceof Error ? error.message : 'Неизвестная ошибка режиссёра';
+      for (const branch of project.branches) {
+        if (!['ready', 'failed', 'selected'].includes(branch.status)) {
+          branch.status = 'failed';
+          branch.error = aborted ? 'Остановлено пользователем' : project.error;
+        }
+      }
+      await this.persist(project).catch(() => undefined);
+      if (aborted) this.hub.publish(project.id, 'cancelled', {});
+      else this.hub.publish(project.id, 'error', { message: project.error });
+      this.hub.publish(project.id, 'done', { projectId: project.id });
+    } finally {
+      this.controllers.delete(project.id);
+      this.drafts.delete(project.id);
+    }
+  }
+
+  /** One agent writes its own section; one retry if the answer is unusable. */
+  private async runSection(
+    project: CodeProject,
+    plan: TeamPlan,
+    section: TeamSection,
+    branch: Branch,
+    signal: AbortSignal,
+  ): Promise<SectionPart | null> {
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) {
+          branch.repairRound = attempt;
+          this.record(branch, 'repair', 'Ответ без HTML блока — пишу блок заново', 'warn');
+        }
+        const raw = await this.streamBranch(
+          project,
+          branch,
+          buildSectionMessages(project.brief, plan, section, branch.modelLabel),
+          signal,
+          `пишет блок «${section.title}»`,
+        );
+        const part = parseSectionPart(raw);
+        if (!part) continue;
+        await this.applyBundle(project, branch, {
+          name: section.title,
+          kind: 'static',
+          entry: 'section.html',
+          files: [
+            makeBranchFile('section.html', part.html),
+            makeBranchFile('section.css', part.css),
+            makeBranchFile('section.js', part.js),
+          ],
+          notes: '',
+        });
+        branch.status = 'ready';
+        branch.detail = `блок «${section.title}» готов`;
+        this.record(branch, 'ready', `Блок «${section.title}» написан`, 'success');
+        this.publishStatus(branch);
+        this.hub.publish(project.id, 'branch.complete', { branch });
+        return part;
+      }
+      throw new Error('Модель дважды вернула ответ без HTML блока');
+    } catch (error) {
+      if (signal.aborted || isAbortError(error)) throw error;
+      branch.status = 'failed';
+      branch.detail = 'ошибка';
+      branch.error = error instanceof Error ? error.message : 'Неизвестная ошибка';
+      this.record(branch, 'error', branch.error.slice(0, 280), 'error');
+      this.publishStatus(branch);
+      this.hub.publish(project.id, 'branch.complete', { branch });
+      return null;
     }
   }
 

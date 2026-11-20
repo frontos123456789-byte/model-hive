@@ -268,7 +268,79 @@ function buildReview(request: LlmRequest): string {
   });
 }
 
+function systemText(request: LlmRequest): string {
+  return request.messages.find((message) => message.role === 'system')?.content ?? '';
+}
+
+/** Demo answer for the team planner: one section per requested developer. */
+function buildTeamPlan(request: LlmRequest): string {
+  const count = Number(systemText(request).match(/exactly (\d+) vertical sections/)?.[1] ?? 3);
+  const brief = latestUser(request.messages).replace(/<<<BRIEF|BRIEF>>>|Brief:/g, '').trim();
+  const sections = [
+    { id: 'hero', title: 'Первый экран', task: `Крупный заголовок и главная кнопка для: ${brief.slice(0, 80)}` },
+    { id: 'features', title: 'Преимущества', task: 'Три карточки с преимуществами и иконками.' },
+    { id: 'contact', title: 'Контакты', task: 'Призыв к действию, форма-заглушка и подвал.' },
+  ].slice(0, Math.max(2, Math.min(3, count)));
+  return JSON.stringify({
+    name: titleFromPrompt(brief).slice(0, 40),
+    lang: 'ru',
+    font: 'sans',
+    palette: { bg: '#0d1110', surface: '#151c19', text: '#eef5ee', muted: '#9fb0a6', accent: '#c8ff4d', accentText: '#0b0d0c' },
+    sections,
+  });
+}
+
+/** Demo answer for one team agent: only its own section of the shared page. */
+function buildTeamSection(request: LlmRequest): string {
+  const system = systemText(request);
+  const id = system.match(/<section id="sec-([a-z0-9-]+)">/)?.[1] ?? 'part';
+  const title = latestUser(request.messages).match(/YOUR section #sec-[a-z0-9-]+ «([^»]+)»/)?.[1] ?? 'Блок';
+  const label = request.model.label;
+  const sel = `#sec-${id}`;
+  const cards = [1, 2, 3]
+    .map(
+      (index) => `    <article class="card">
+      <span class="dot">${index}</span>
+      <h3>${title} · пункт ${index}</h3>
+      <p>Этот текст пишет ${label} прямо сейчас — блок «${title}» общей страницы.</p>
+    </article>`,
+    )
+    .join('\n');
+  const html = `  <div class="wrap">
+    <p class="kicker">${title}</p>
+    <h2>${title}: часть общей страницы</h2>
+    <p class="lead">Каждый агент собирает свой блок одного и того же сайта.</p>
+    <div class="grid">
+${cards}
+    </div>
+    <button class="cta" type="button">Нажато: <b class="count">0</b></button>
+  </div>`;
+  const css = `${sel} .wrap { display: grid; gap: 18px; }
+${sel} .kicker { color: var(--accent); text-transform: uppercase; letter-spacing: .12em; font-size: 12px; margin: 0; }
+${sel} h2 { font-size: clamp(28px, 4vw, 48px); margin: 0; }
+${sel} .lead { color: var(--muted); margin: 0; }
+${sel} .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+${sel} .card { background: var(--surface); border-radius: var(--radius); padding: 18px; border: 1px solid rgba(255,255,255,.06); }
+${sel} .dot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-weight: 700; }
+${sel} .cta { justify-self: start; padding: 12px 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-weight: 700; cursor: pointer; }
+`;
+  const js = `const root = document.getElementById('sec-${id}');
+const button = root.querySelector('.cta');
+const count = root.querySelector('.count');
+let clicks = 0;
+button.addEventListener('click', () => { clicks += 1; count.textContent = String(clicks); });
+`;
+  return JSON.stringify({
+    files: [
+      { path: 'section.html', content: html },
+      { path: 'section.css', content: css },
+      { path: 'section.js', content: js },
+    ],
+  });
+}
+
 function buildCodeBundle(request: LlmRequest): string {
+  if (systemText(request).includes('"path":"section.html"')) return buildTeamSection(request);
   const prompt = latestUser(request.messages);
   const palette = PALETTES[request.model.id] ?? PALETTES['demo-atelier']!;
   const bundle = buildDemoApp(prompt, palette);
@@ -291,7 +363,7 @@ export class MockProvider implements ModelProvider {
     if (request.purpose === 'code' || request.purpose === 'repair') {
       text = buildCodeBundle(request);
     } else if (request.purpose === 'review') {
-      text = buildReview(request);
+      text = systemText(request).includes('vertical sections') ? buildTeamPlan(request) : buildReview(request);
     } else {
       text = buildChatAnswer(request);
     }

@@ -2224,6 +2224,35 @@
   line-height: 1.5;
 }
 
+/* Team mode: one shared zone, starts as an empty rectangle. */
+.preview-frame-wrap--team {
+  background: var(--code-bg);
+}
+
+.live-frame--fit {
+  background: transparent;
+}
+
+.live-frame--fit .live-frame-waiting {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+}
+
+.team-zone-note {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--panel, rgba(0, 0, 0, 0.4));
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
 /* Cursor position comes from the rendered page; transitions only smooth the real moves. */
 .model-cursor {
   --cursor-color: #c8ff4d;

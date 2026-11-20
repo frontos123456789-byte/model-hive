@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { connectProjectEvents } from '../lib/sse';
-import type { Branch, CodeProject, ReviewResult, ValidationResult } from '../types';
+import type { Branch, CodeProject, ReviewResult, TeamPlan, ValidationResult } from '../types';
 
 function replaceBranch(project: CodeProject, branch: Branch): CodeProject {
   return {
@@ -143,7 +143,17 @@ export function useProjectLive(projectId: string | undefined) {
           }
           case 'branch.complete': {
             const branch = data.branch as Branch;
+            if (!current.branches.some((entry) => entry.id === branch.id)) {
+              return { ...current, branches: [...current.branches, branch] };
+            }
             return replaceBranch(current, branch);
+          }
+          case 'team.plan':
+            return { ...current, team: data.plan as TeamPlan };
+          case 'project': {
+            // Full project push (e.g. the merged team result branch was added).
+            const next = data.project as CodeProject;
+            return { ...current, ...next, branches: next.branches };
           }
           case 'validation':
             return patchBranch(current, String(data.branchId), {

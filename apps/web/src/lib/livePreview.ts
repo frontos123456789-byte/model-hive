@@ -1,4 +1,4 @@
-import type { LiveFile } from '../types';
+import type { LiveFile, TeamPlan } from '../types';
 
 /**
  * Live preview of a branch while the model is still streaming it.
@@ -16,9 +16,20 @@ export interface CursorTarget {
   selector: string | null;
 }
 
+/** One cursor to place: whose it is and, in team mode, the section it works in. */
+export interface PlacedTarget extends CursorTarget {
+  id: string;
+  scope: string | null;
+}
+
 export interface LiveDocument {
   html: string | null;
   target: CursorTarget;
+}
+
+export interface TeamDocument {
+  html: string | null;
+  targets: PlacedTarget[];
 }
 
 const CSP =
@@ -123,10 +134,57 @@ export function buildLiveDocument(files: LiveFile[], activeFile: string | null):
   return { html: extra ? `${extra}${html}` : html, target };
 }
 
+function escapeAttr(value: string): string {
+  return value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char]!);
+}
+
+function sectionInner(html: string): string {
+  return trimPartialTag(html)
+    .replace(/<script\b[\s\S]*?(<\/script>|$)/gi, '')
+    .replace(/<\/?(html|head|body)\b[^>]*>/gi, '')
+    .replace(/<link\b[^>]*>/gi, '');
+}
+
+/**
+ * One shared page for team mode: the planner's skeleton with every agent's
+ * section filled in as far as it has been written, plus all section CSS.
+ * Empty sections show a dashed placeholder (live view only).
+ */
+export function buildTeamDocument(
+  plan: TeamPlan,
+  agents: { id: string; liveFiles?: LiveFile[]; files: { path: string; content: string }[]; activeFile: string | null; color: string }[],
+): TeamDocument {
+  const targets: PlacedTarget[] = [];
+  const styles: string[] = [plan.baseCss ?? ''];
+  const sections = plan.sections.map((section) => {
+    const agent = agents.find((entry) => entry.id === section.agentBranchId);
+    const files: LiveFile[] = agent?.liveFiles?.length
+      ? agent.liveFiles
+      : (agent?.files ?? []).map((file) => ({ path: file.path, content: file.content, complete: true }));
+    const html = files.find((file) => file.path.trim() === 'section.html')?.content ?? '';
+    const css = files.find((file) => file.path.trim() === 'section.css')?.content ?? '';
+    if (css) styles.push(css);
+    if (agent) {
+      const target = cursorTarget(files, agent.activeFile);
+      targets.push({ ...target, mode: target.mode === 'none' ? 'html' : target.mode, id: agent.id, scope: `#sec-${section.id}` });
+    }
+    const inner = sectionInner(html);
+    const color = agent?.color ?? '#c8ff4d';
+    const pending = inner.trim() ? '' : ' data-mh-pending';
+    return `<section id="sec-${section.id}" class="mh-section"${pending} data-title="${escapeAttr(section.title)}" style="--mh-owner:${escapeAttr(color)}">${inner}</section>`;
+  });
+  const liveOnly = `[data-mh-pending]{min-height:180px;margin:14px;border:2px dashed color-mix(in srgb,var(--mh-owner) 55%,transparent);border-radius:14px;display:grid;place-items:center}[data-mh-pending]::before{content:attr(data-title);font:600 14px/1.4 system-ui,sans-serif;color:var(--mh-owner);opacity:.8}`;
+  const html = `<!doctype html><html lang="${plan.lang}"><head><meta charset="utf-8"><title>${escapeAttr(plan.name)}</title>${styles
+    .map((css) => `<style>${escapeStyle(css)}</style>`)
+    .join('')}<style>${liveOnly}</style></head><body><main>${sections.join('')}</main></body></html>`;
+  return { html, targets };
+}
+
 /** Script that runs inside the sandboxed frame. It only talks to its parent. */
 const HELPER = `(() => {
   const SKIP = new Set(['SCRIPT','STYLE','LINK','META','TITLE','HEAD','NOSCRIPT','TEMPLATE','BR']);
-  let target = { mode: 'none', selector: null };
+  let targets = [];
+  let fit = false;
   let lastKey = '';
   function lastText(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -158,9 +216,13 @@ const HELPER = `(() => {
     }
     return rect;
   }
-  function point() {
+  function point(target) {
     const body = document.body;
     if (!body) return null;
+    let root = body;
+    if (target.scope) {
+      try { root = document.querySelector(target.scope) || body; } catch (error) { root = body; }
+    }
     if (target.selector) {
       try {
         const element = document.querySelector(target.selector);
@@ -170,8 +232,8 @@ const HELPER = `(() => {
         }
       } catch (error) { /* invalid selector from partial code */ }
     }
-    if (target.mode === 'html' || target.mode === 'none' || target.selector) {
-      const text = lastText(body);
+    if (target.mode === 'html' || target.mode === 'none' || target.selector || target.scope) {
+      const text = lastText(root);
       if (text) {
         const range = document.createRange();
         range.setStart(text, Math.max(0, text.length - 1));
@@ -180,27 +242,39 @@ const HELPER = `(() => {
         const rect = rects[rects.length - 1];
         if (rect) return { x: rect.right, y: rect.top, h: rect.height || 16, kind: 'text' };
       }
-      const element = lastElement(body);
-      const rect = visibleRect(element);
-      return { x: rect.left + 8, y: rect.bottom - 16, h: 16, kind: 'element' };
+      const rect = visibleRect(root === body ? lastElement(body) : root);
+      return root === body
+        ? { x: rect.left + 8, y: rect.bottom - 16, h: 16, kind: 'element' }
+        : { x: rect.left + Math.min(rect.width / 2, 120), y: rect.top + Math.min(rect.height / 2, 70), h: 16, kind: 'element' };
     }
     return null;
   }
   function report() {
-    const p = point();
-    if (!p) return;
-    if (p.y > innerHeight - 40 || p.y < 0) {
-      scrollTo({ top: Math.max(0, scrollY + p.y - innerHeight * 0.6), behavior: 'smooth' });
+    const points = {};
+    for (const target of targets) {
+      const p = point(target);
+      if (p) points[target.id] = { x: p.x, y: p.y + (fit ? scrollY : 0), h: p.h, kind: p.kind };
     }
-    const key = Math.round(p.x) + ':' + Math.round(p.y) + ':' + Math.round(scrollY);
+    const ids = Object.keys(points);
+    // A single writer is followed by scrolling; a team view shows the whole page instead.
+    if (!fit && ids.length === 1) {
+      const p = points[ids[0]];
+      if (p.y > innerHeight - 40 || p.y < 0) {
+        scrollTo({ top: Math.max(0, scrollY + p.y - innerHeight * 0.6), behavior: 'smooth' });
+      }
+    }
+    const docHeight = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
+    const key = JSON.stringify(points) + ':' + Math.round(scrollY) + ':' + docHeight;
     if (key === lastKey) return;
     lastKey = key;
-    parent.postMessage({ __mh: 'cursor', x: p.x, y: p.y, h: p.h, kind: p.kind }, '*');
+    parent.postMessage({ __mh: 'cursors', points, docHeight }, '*');
   }
   addEventListener('scroll', () => { lastKey = ''; report(); }, { passive: true });
+  addEventListener('resize', () => { lastKey = ''; report(); });
   addEventListener('message', (event) => {
     if (event.source !== parent || !event.data || event.data.__mh !== 'render') return;
-    target = event.data.target || target;
+    targets = Array.isArray(event.data.targets) ? event.data.targets : targets;
+    fit = Boolean(event.data.fit);
     if (typeof event.data.html === 'string') {
       const doc = new DOMParser().parseFromString(event.data.html, 'text/html');
       document.querySelectorAll('[data-mh-live]').forEach((node) => node.remove());

@@ -13,7 +13,11 @@ import { assertSafeRelativePath } from './workspace.js';
 import type { CodeProject } from '../types.js';
 import type { LiveFile } from './parser.js';
 
-const createSchema = z.object({ brief: z.string().min(4).max(20_000) });
+const createSchema = z.object({
+  brief: z.string().min(4).max(20_000),
+  // Team (one shared page) is the default; "arena" keeps the competing-branches flow.
+  mode: z.enum(['team', 'arena']).optional(),
+});
 const fileSchema = z.object({
   path: z.string().min(1).max(180),
   content: z.string().max(500_000),
@@ -53,7 +57,7 @@ export function registerCodeRoutes(
     const parsed = createSchema.safeParse(request.body ?? {});
     if (!parsed.success) return sendError(reply, 400, 'Опишите задачу (от 4 символов)', 'VALIDATION');
     try {
-      const project = await director.create(user.id, parsed.data.brief.trim());
+      const project = await director.create(user.id, parsed.data.brief.trim(), parsed.data.mode ?? 'team');
       return reply.code(201).send({ project: withPreview(project) });
     } catch (error) {
       return sendError(

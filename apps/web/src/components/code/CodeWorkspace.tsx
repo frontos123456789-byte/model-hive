@@ -489,6 +489,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
         <PreviewPane
           key={activeBranch?.id ?? 'none'}
           projectId={project.id}
+          project={project}
           branch={activeBranch}
           allBranches={project.branches}
           capabilities={modelsData?.sandbox ?? null}
