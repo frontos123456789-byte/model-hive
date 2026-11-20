@@ -1,0 +1,35 @@
+# Example Fly.io config for the API (Option A). Any Docker host with a
+# persistent volume works the same way (Railway, Render paid disk, a VPS).
+# Secrets are set with `fly secrets set`, never in this file.
+app = "model-hive-api"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  HOST = "0.0.0.0"
+  PORT = "8787"
+  DATA_DIR = "/data"
+  SERVE_WEB = "false"
+  SANDBOX_MODE = "off"
+
+[[mounts]]
+  source = "model_hive_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  # JSON store + in-memory OAuth state/Code Mode workers => exactly one machine.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/api/health"
+    timeout = "5s"
