@@ -80,6 +80,16 @@ npm start
 
 ## Production-деплой (Вариант A: Vercel + API-контейнер)
 
+**Текущий деплой**
+
+| | URL |
+|---|---|
+| Веб (Vercel) | https://model-hive.vercel.app |
+| API (Fly.io, fra) | https://model-hive-api.fly.dev (`/api/health`) |
+| Репозиторий | https://github.com/frontos123456789-byte/model-hive (private) |
+
+Проверено на живом URL: health через rewrite, SPA-fallback, `401` без сессии, dev-вход `403`, cross-origin PATCH `403`, SSE через Vercel без буферизации (`/api/health/stream`: 5 событий с интервалом ~1000 мс, как и напрямую).
+
 ```text
 Браузер ──► Vercel (apps/web/dist, SPA) ──rewrite /api/*──► Fastify API (Docker, 1 инстанс, volume /data) ──► провайдеры
 ```
