@@ -430,6 +430,34 @@ export class CodeDirector {
       );
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
 
+      // 3b. A teammate who finished picks up any section whose agent failed.
+      const missing = plan.sections.filter((section) => !parts[section.id]);
+      const helpers = project.branches.filter(
+        (branch) => branch.status === 'ready' && plan!.sections.some((section) => section.agentBranchId === branch.id),
+      );
+      if (missing.length > 0 && helpers.length > 0) {
+        this.phase(project, `Команда подхватывает ${missing.length === 1 ? 'брошенный блок' : `${missing.length} брошенных блока`}`);
+        await Promise.all(
+          missing.map(async (section, index) => {
+            const helper = helpers[index % helpers.length]!;
+            const failed = project.branches.find((branch) => branch.id === section.agentBranchId);
+            const branch: Branch = {
+              ...this.newBranch({ id: helper.modelId, label: helper.modelLabel, color: helper.modelColor } as ModelPublic, now()),
+              projectId: project.id,
+            };
+            project.branches.push(branch);
+            section.agentBranchId = branch.id;
+            if (failed) this.record(failed, 'handoff', `Блок «${section.title}» передан ${helper.modelLabel}`, 'warn');
+            this.hub.publish(project.id, 'project', { project });
+            this.hub.publish(project.id, 'team.plan', { plan });
+            this.record(branch, 'task', `Подхватила блок «${section.title}» вместо ${failed?.modelLabel ?? 'агента'}`, 'info');
+            parts[section.id] = await this.runSection(project, plan!, section, branch, signal);
+            await this.persist(project);
+          }),
+        );
+        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      }
+
       // 4. Merge into one site, then validate and review it as a whole.
       const written = Object.values(parts).filter(Boolean).length;
       if (written === 0) {

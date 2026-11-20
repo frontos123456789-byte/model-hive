@@ -290,10 +290,21 @@ function buildTeamPlan(request: LlmRequest): string {
   });
 }
 
+// MOCK_TEAM_FAIL_SECTION=<id>: the first model that writes that section never
+// returns a usable answer (local test of a teammate picking up a dropped section).
+const failingModelBySection = new Map<string, string>();
+
 /** Demo answer for one team agent: only its own section of the shared page. */
 function buildTeamSection(request: LlmRequest): string {
   const system = systemText(request);
   const id = system.match(/<section id="sec-([a-z0-9-]+)">/)?.[1] ?? 'part';
+  if (process.env.MOCK_TEAM_FAIL_SECTION === id) {
+    if (!failingModelBySection.has(id)) failingModelBySection.set(id, request.model.id);
+    // Only the original owner's model fails; a teammate (another model) succeeds.
+    if (failingModelBySection.get(id) === request.model.id) {
+      return 'Thinking about the layout… (demo: no JSON produced)';
+    }
+  }
   const title = latestUser(request.messages).match(/YOUR section #sec-[a-z0-9-]+ «([^»]+)»/)?.[1] ?? 'Блок';
   const label = request.model.label;
   const sel = `#sec-${id}`;
