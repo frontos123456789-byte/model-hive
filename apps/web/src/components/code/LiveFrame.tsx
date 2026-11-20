@@ -31,10 +31,31 @@ export interface CanvasAgent {
 const SHELL = liveShell();
 
 /**
- * Sandboxed live page plus model cursors. Cursor coordinates come from the
- * rendered page (where each model's latest output landed); the transition
- * only smooths the move between two real points.
+ * Sandboxed live page plus model cursors.
+ *
+ * Cursor targets come from the rendered page (where each model's latest
+ * output landed). One requestAnimationFrame loop eases every cursor towards
+ * its target and drives the camera: the page is shown at reading size, and
+ * when a cursor works outside the visible area the camera smoothly zooms out
+ * until every cursor is in frame (and back in when they return).
  */
+const MIN_CAMERA = 0.2;
+
+/**
+ * Live view only: CSS viewport units (vh/svh/dvh/lvh) are pinned to the
+ * normal reading viewport, so a tall camera frame does not stretch 100vh
+ * heroes. The finished site keeps its real units.
+ */
+function pinViewportUnits(html: string, viewportHeight: number): string {
+  const unit = Math.max(1, viewportHeight) / 100;
+  const pinned = html.replace(/<style>([\s\S]*?)<\/style>/gi, (_block, css: string) =>
+    `<style>${css.replace(/(-?\d*\.?\d+)(?:s|d|l)?vh\b/g, (_m, value: string) => `${(Number(value) * unit).toFixed(2)}px`)}</style>`,
+  );
+  return pinned;
+}
+
+type ScreenTarget = { x: number; y: number; doc: boolean };
+
 function LiveCanvas({
   html,
   targets,
@@ -50,7 +71,7 @@ function LiveCanvas({
   agents: CanvasAgent[];
   virtualWidth: number;
   compact?: boolean;
-  /** Team view: scale the whole page into the zone instead of following one cursor. */
+  /** Shared zone: camera keeps every cursor in frame instead of following one. */
   fit?: boolean;
   emptyNote?: React.ReactNode;
   /** Where cursors wait before the page exists: a row, or a circle (sandbox talk). */
@@ -58,10 +79,17 @@ function LiveCanvas({
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const cursorEls = useRef(new Map<string, HTMLDivElement>());
+  const positions = useRef(new Map<string, { x: number; y: number }>());
+  const camera = useRef({ scale: 1, initialised: false });
+  const live = useRef<{ targets: Map<string, ScreenTarget>; cameraTarget: number; width: number }>({
+    targets: new Map(),
+    cameraTarget: 1,
+    width: 0,
+  });
   const [ready, setReady] = useState(false);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [points, setPoints] = useState<Record<string, CursorPoint>>({});
-  const [docHeight, setDocHeight] = useState(0);
   const [typing, setTyping] = useState(false);
 
   useEffect(() => {
@@ -77,7 +105,7 @@ function LiveCanvas({
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow) return;
-      const data = event.data as { __mh?: string; points?: Record<string, CursorPoint>; docHeight?: number } | null;
+      const data = event.data as { __mh?: string; points?: Record<string, CursorPoint> } | null;
       if (!data || typeof data !== 'object') return;
       if (data.__mh === 'ready') setReady(true);
       if (data.__mh === 'cursors' && data.points && typeof data.points === 'object') {
@@ -86,21 +114,23 @@ function LiveCanvas({
           if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) next[id] = { x: point.x, y: point.y, h: Number(point.h) || 16 };
         }
         setPoints(next);
-        if (Number.isFinite(data.docHeight)) setDocHeight(Number(data.docHeight));
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  const readingViewport = size.width > 0 ? size.height / Math.min(1, size.width / virtualWidth) : 800;
+
   // Push each new version of the page into the frame (no reload, no flicker).
   useEffect(() => {
     if (!ready || html === null) return;
     const frame = frameRef.current?.contentWindow;
     if (!frame) return;
+    const page = fit ? pinViewportUnits(html, readingViewport) : html;
     const handle = window.requestAnimationFrame(() => {
       // Opaque-origin sandboxed frame: "*" is the only possible target. The payload is the user's generated page.
-      frame.postMessage({ __mh: 'render', html, targets, fit }, '*');
+      frame.postMessage({ __mh: 'render', html: page, targets, fit }, '*');
     });
     setTyping(true);
     const settle = window.setTimeout(() => setTyping(false), 450);
@@ -108,20 +138,86 @@ function LiveCanvas({
       window.cancelAnimationFrame(handle);
       window.clearTimeout(settle);
     };
-  }, [ready, html, targets, fit]);
+  }, [ready, html, targets, fit, readingViewport]);
 
-  const widthScale = size.width > 0 ? Math.min(1, size.width / virtualWidth) : 1;
-  const scale =
-    fit && docHeight > 0 && size.height > 0 ? Math.max(0.22, Math.min(widthScale, size.height / docHeight)) : widthScale;
-  const frameHeight = fit ? Math.max(size.height / scale, docHeight) : size.height / scale;
-  const offsetX = fit ? Math.max(0, (size.width - virtualWidth * scale) / 2) : 0;
   const present = agents.filter((agent) => agent.present);
-  // Team view: when the page is taller than the zone even when scaled down, the zone scrolls.
-  const contentHeight = fit ? Math.max(size.height, docHeight * scale) : size.height;
+  const readingScale = size.width > 0 ? Math.min(1, size.width / virtualWidth) : 1;
+
+  // Camera target: reading size, zoomed out just enough to keep every cursor in frame.
+  let cameraTarget = readingScale;
+  if (fit && html !== null && size.height > 0) {
+    let maxY = 0;
+    let maxX = 0;
+    for (const agent of present) {
+      const point = points[agent.id];
+      if (!point) continue;
+      maxY = Math.max(maxY, point.y + point.h);
+      maxX = Math.max(maxX, point.x);
+    }
+    if (maxY > 0) cameraTarget = Math.min(cameraTarget, (size.height - 64) / (maxY + 48));
+    if (maxX > 0) cameraTarget = Math.min(cameraTarget, (size.width - 24) / (maxX + 24));
+    cameraTarget = Math.max(MIN_CAMERA, cameraTarget);
+  }
+  // Shared zone: a constant, tall frame so zooming out never resizes the page (no feedback loop);
+  // viewport units in the page are pinned to the normal reading viewport instead (see pinViewportUnits).
+  const frameHeight = fit ? size.height / MIN_CAMERA : size.height / readingScale;
+
+  // Screen targets for this render; the animation loop eases towards them.
+  const screenTargets = new Map<string, ScreenTarget>();
+  present.forEach((agent, index) => {
+    const point = html !== null ? points[agent.id] : undefined;
+    if (point) {
+      screenTargets.set(agent.id, { x: point.x, y: point.y, doc: true });
+      return;
+    }
+    if (html !== null && !agent.writing) return;
+    // Before the page exists, cursors wait in the empty zone (in a circle while they talk).
+    const angle = (index / Math.max(1, present.length)) * Math.PI * 2 - Math.PI / 2;
+    const x = idle === 'circle' ? size.width * (0.42 + 0.26 * Math.cos(angle)) : size.width * (0.24 + (index % 3) * 0.24);
+    const y = idle === 'circle' ? size.height * (0.42 + 0.24 * Math.sin(angle)) : size.height * (0.38 + (index % 2) * 0.16);
+    screenTargets.set(agent.id, { x, y, doc: false });
+  });
+  live.current = { targets: screenTargets, cameraTarget: fit ? cameraTarget : readingScale, width: size.width };
+
+  useEffect(() => {
+    let frameId = 0;
+    let last = performance.now();
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const { targets: goals, cameraTarget: cameraGoal, width } = live.current;
+      const cam = camera.current;
+      if (!cam.initialised) {
+        cam.scale = cameraGoal;
+        cam.initialised = true;
+      }
+      // Critically damped easing: cursors are quicker than the camera.
+      const cursorEase = reduced ? 1 : 1 - Math.exp(-dt * 8);
+      const cameraEase = reduced ? 1 : 1 - Math.exp(-dt * 3.2);
+      cam.scale += (cameraGoal - cam.scale) * cameraEase;
+      const offsetX = fit ? Math.max(0, (width - virtualWidth * cam.scale) / 2) : 0;
+      const frame = frameRef.current;
+      if (frame) frame.style.transform = `translate(${offsetX}px, 0) scale(${cam.scale})`;
+      for (const [id, element] of cursorEls.current) {
+        const goal = goals.get(id);
+        if (!goal) continue;
+        const gx = goal.doc ? offsetX + goal.x * cam.scale : goal.x;
+        const gy = goal.doc ? goal.y * cam.scale : goal.y;
+        const position = positions.current.get(id) ?? { x: gx, y: gy };
+        position.x += (gx - position.x) * cursorEase;
+        position.y += (gy - position.y) * cursorEase;
+        positions.current.set(id, position);
+        element.style.transform = `translate(${position.x}px, ${position.y}px)`;
+      }
+      frameId = window.requestAnimationFrame(tick);
+    };
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [fit, virtualWidth]);
 
   return (
     <div className={`live-frame ${compact ? 'live-frame--compact' : ''} ${fit ? 'live-frame--fit' : ''}`} ref={wrapRef}>
-      <div className="live-frame-content" style={{ height: contentHeight || '100%' }}>
       <iframe
         ref={frameRef}
         className="live-frame-iframe"
@@ -129,36 +225,31 @@ function LiveCanvas({
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         srcDoc={SHELL}
-        style={{
-          width: virtualWidth,
-          height: frameHeight,
-          transform: `translateX(${offsetX}px) scale(${scale})`,
-          visibility: html === null ? 'hidden' : 'visible',
-        }}
+        style={{ width: virtualWidth, height: frameHeight, visibility: html === null ? 'hidden' : 'visible' }}
       />
       {html === null && <div className="live-frame-waiting">{emptyNote}</div>}
-      {present.map((agent, index) => {
-        const point = html !== null ? points[agent.id] : undefined;
-        // Before the page exists, cursors wait in the empty zone (in a circle while they talk).
-        const angle = (index / Math.max(1, present.length)) * Math.PI * 2 - Math.PI / 2;
-        const idleX =
-          idle === 'circle' ? size.width * (0.42 + 0.26 * Math.cos(angle)) : size.width * (0.24 + (index % 3) * 0.24);
-        const idleY =
-          idle === 'circle' ? size.height * (0.42 + 0.24 * Math.sin(angle)) : size.height * (0.38 + (index % 2) * 0.16);
-        const x = point ? offsetX + point.x * scale : idleX;
-        const y = point ? point.y * scale : idleY;
-        if (!point && html !== null && !agent.writing) return null;
+      {present.map((agent) => {
+        const goal = screenTargets.get(agent.id);
+        if (!goal) return null;
+        const scale = camera.current.scale;
+        const screenX = goal.doc ? goal.x * cameraTarget : goal.x;
+        const screenY = goal.doc ? goal.y * cameraTarget : goal.y;
+        const point = points[agent.id];
         const line = agent.line ? `:${agent.line}` : '';
         return (
           <div
             key={agent.id}
+            ref={(element) => {
+              if (element) cursorEls.current.set(agent.id, element);
+              else cursorEls.current.delete(agent.id);
+            }}
             className={[
               'model-cursor',
               typing && agent.writing ? 'model-cursor--typing' : '',
-              y > contentHeight - 44 ? 'model-cursor--above' : '',
-              x > size.width - 170 ? 'model-cursor--left' : '',
+              screenY > size.height - 44 ? 'model-cursor--above' : '',
+              screenX > size.width - 170 ? 'model-cursor--left' : '',
             ].join(' ')}
-            style={{ '--cursor-color': agent.color, transform: `translate(${x}px, ${y}px)` } as React.CSSProperties}
+            style={{ '--cursor-color': agent.color } as React.CSSProperties}
           >
             <span className="model-cursor-caret" style={{ height: Math.max(10, (point?.h ?? 16) * scale) }} />
             <svg className="model-cursor-arrow" width="14" height="17" viewBox="0 0 11 13" aria-hidden="true">
@@ -176,7 +267,9 @@ function LiveCanvas({
           </div>
         );
       })}
-      </div>
+      {fit && html !== null && cameraTarget < readingScale - 0.01 && (
+        <span className="camera-badge">камера отдалена · {Math.round((cameraTarget / readingScale) * 100)}%</span>
+      )}
     </div>
   );
 }

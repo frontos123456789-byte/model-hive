@@ -6,7 +6,9 @@ import {
   Check,
   ChevronRight,
   CircleDot,
+  Code2,
   FileCode2,
+  LayoutTemplate,
   GitCompareArrows,
   Loader2,
   Save,
@@ -42,6 +44,8 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
   const [cancelling, setCancelling] = useState(false);
   // File picked by the user while a branch streams; null follows the model's cursor.
   const [liveFilePick, setLiveFilePick] = useState<string | null>(null);
+  // The canvas is the main stage; code is one click away. Both stay mounted.
+  const [view, setView] = useState<'canvas' | 'code'>('canvas');
   const dirtyRef = useRef(false);
   const valueRef = useRef('');
   const autoSelected = useRef<string | null>(null);
@@ -290,6 +294,14 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
             ))}
           </div>
         </div>
+        <div className="view-switch" role="tablist" aria-label="Вид">
+          <button role="tab" aria-selected={view === 'canvas'} className={view === 'canvas' ? 'active' : ''} onClick={() => setView('canvas')}>
+            <LayoutTemplate size={14} /> Холст
+          </button>
+          <button role="tab" aria-selected={view === 'code'} className={view === 'code' ? 'active' : ''} onClick={() => setView('code')}>
+            <Code2 size={14} /> Код
+          </button>
+        </div>
         <div className="workspace-actions">
           <button className="btn btn--ghost btn--small" onClick={() => setCompareOpen(true)}>
             <GitCompareArrows size={14} /> Сравнить
@@ -320,7 +332,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
         </div>
       </div>
 
-      <div className="code-layout">
+      <div className={`code-layout code-layout--${view}`}>
         <ModelRoom
           project={project}
           activeBranchId={activeBranchId}

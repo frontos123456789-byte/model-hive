@@ -47,7 +47,7 @@
   border-radius: 7px;
   background: var(--panel);
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 550;
   transition: 0.15s ease;
 }
@@ -62,7 +62,7 @@
   margin-left: auto;
   color: var(--faint);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10.5px;
 }
 
 .sidebar-search {
@@ -89,7 +89,7 @@
   outline: 0;
   background: transparent;
   color: var(--text);
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .sidebar-search input::placeholder {
@@ -125,7 +125,7 @@
 }
 
 .sidebar-empty p {
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -170,7 +170,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 500;
 }
 
@@ -183,7 +183,7 @@
   align-items: center;
   gap: 5px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .session-meta i {
@@ -238,14 +238,14 @@
 }
 
 .pool-indicator strong {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 550;
   color: var(--text-soft);
 }
 
 .pool-indicator small {
   color: var(--faint);
-  font-size: 8.5px;
+  font-size: 10.5px;
 }
 
 .chat-main {
@@ -267,7 +267,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
-  font-size: 10px;
+  font-size: 11.5px;
 }
 
 .live-route--idle {
@@ -293,7 +293,7 @@
 .live-route-task {
   color: var(--faint);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   border-left: 1px solid var(--border);
@@ -309,7 +309,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -329,7 +329,7 @@
   justify-content: center;
   gap: 12px;
   color: var(--faint);
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .chat-empty {
@@ -421,20 +421,20 @@
 .suggestion-kicker {
   color: var(--faint);
   font-family: var(--font-mono);
-  font-size: 7.5px;
+  font-size: 10.5px;
   letter-spacing: 0.12em;
 }
 
 .suggestion-card strong {
   color: var(--text-soft);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 560;
   letter-spacing: -0.01em;
 }
 
 .suggestion-card p {
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -467,7 +467,7 @@
   justify-content: space-between;
   align-items: center;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   font-family: var(--font-mono);
@@ -495,7 +495,7 @@
   border: 1px solid var(--border);
   border-radius: 5px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .pool-chip i {
@@ -506,14 +506,14 @@
 
 .pool-empty {
   color: var(--faint);
-  font-size: 10px;
+  font-size: 11.5px;
   line-height: 1.5;
 }
 
 .pool-demo-note {
   margin-top: 10px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -610,7 +610,7 @@
 }
 
 .assistant-label {
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--muted);
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -658,7 +658,7 @@
 .route-reason {
   color: var(--faint);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10.5px;
   letter-spacing: 0.03em;
 }
 
@@ -692,7 +692,7 @@
   border-radius: 4px;
   color: var(--warning);
   background: var(--warning-soft);
-  font-size: 8.5px;
+  font-size: 10.5px;
 }
 
 .message-error,
@@ -706,7 +706,7 @@
   border-radius: 7px;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -725,7 +725,7 @@
 .message-stopped-note {
   margin-top: 8px;
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .stream-caret {
@@ -749,7 +749,7 @@
   align-items: center;
   gap: 9px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12.5px;
   min-height: 28px;
 }
 
@@ -757,7 +757,7 @@
   margin-left: auto;
   color: var(--faint);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10.5px;
 }
 
 .usage-line {
@@ -766,7 +766,7 @@
   margin-top: 10px;
   color: var(--faint);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10.5px;
 }
 
 .model-badge {
@@ -779,14 +779,14 @@
   border-radius: 5px;
   background: var(--panel);
   color: var(--text-soft);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 1;
   max-width: 100%;
 }
 
 .model-badge--compact {
   height: 21px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .model-badge-dot {
@@ -806,7 +806,7 @@
 .model-badge-demo {
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 7px;
+  font-size: 10px;
   border: 1px solid var(--accent-line);
   border-radius: 2px;
   padding: 1px 3px;
@@ -815,7 +815,7 @@
 
 .model-badge-task {
   color: var(--faint);
-  font-size: 8px;
+  font-size: 10.5px;
   border-left: 1px solid var(--border);
   padding-left: 5px;
 }
@@ -823,13 +823,13 @@
 .model-badge-fallback {
   color: var(--warning);
   font-family: var(--font-mono);
-  font-size: 7.5px;
+  font-size: 10.5px;
   padding-left: 2px;
 }
 
 .task-label {
   color: var(--faint);
-  font-size: 8px;
+  font-size: 10.5px;
 }
 
 .composer-area {
@@ -899,7 +899,7 @@
   align-items: center;
   gap: 5px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -916,7 +916,7 @@
 
 .composer-hint {
   color: var(--faint);
-  font-size: 8.5px;
+  font-size: 10.5px;
   white-space: nowrap;
 }
 
@@ -931,7 +931,7 @@
   border-radius: 8px;
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 650;
   transition: 0.15s ease;
 }
@@ -960,7 +960,7 @@
   justify-content: space-between;
   gap: 12px;
   color: var(--faint);
-  font-size: 8px;
+  font-size: 10.5px;
   letter-spacing: 0.01em;
 }
 
@@ -1021,7 +1021,7 @@
     font-size: 37px;
   }
   .chat-empty-hero p {
-    font-size: 11.5px;
+    font-size: 12.5px;
   }
   .suggestion-grid {
     gap: 7px;
@@ -1072,16 +1072,16 @@
     display: none;
   }
   .chat-empty .eyebrow {
-    font-size: 8.5px;
+    font-size: 10.5px;
   }
   .suggestion-grid {
     grid-template-columns: 1fr 1fr;
   }
   .suggestion-card strong {
-    font-size: 10.5px;
+    font-size: 11.5px;
   }
   .suggestion-card p {
-    font-size: 9px;
+    font-size: 11px;
   }
 }
 

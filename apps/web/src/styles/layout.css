@@ -75,7 +75,7 @@
   border: 1px solid transparent;
   border-radius: 9px;
   color: var(--faint);
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.05em;
   transition: color 0.15s ease, background 0.15s ease;
@@ -119,7 +119,7 @@
   border-radius: 3px;
   padding: 2px 5px;
   font-family: var(--font-mono);
-  font-size: 7.5px;
+  font-size: 10.5px;
   letter-spacing: 0.1em;
 }
 
@@ -167,7 +167,7 @@
   max-width: 56px;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 8.5px;
+  font-size: 10.5px;
   white-space: nowrap;
 }
 
@@ -279,7 +279,7 @@
     flex-direction: row;
     gap: 6px;
     padding: 10px 13px;
-    font-size: 10px;
+    font-size: 11.5px;
   }
   .rail-link--active::before {
     left: 20%;
