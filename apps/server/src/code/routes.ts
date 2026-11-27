@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { config } from '../env.js';
 import { requireUser, sendError } from '../http/guards.js';
+import { RateLimiter, takeRateLimit } from '../http/rateLimit.js';
 import { openSse } from '../lib/sse.js';
 import type { ProfileRepository } from '../repositories/profiles.js';
 import type { CodeProjectRepository } from '../repositories/codeProjects.js';
@@ -50,10 +51,15 @@ export function registerCodeRoutes(
   },
 ): void {
   const { profiles, codeRepo, director, hub, sandbox, workspace } = deps;
+  // A Code Mode project fans out to several models at once: the most expensive
+  // action in the app, so it gets a per-user hourly budget.
+  const projectLimiter = new RateLimiter(config.rateLimits.codePerHour, 60 * 60_000);
+  app.addHook('onClose', async () => projectLimiter.stop());
 
   app.post('/api/code/projects', async (request, reply) => {
     const user = await requireUser(request, reply, profiles, config);
     if (!user) return;
+    if (!takeRateLimit(reply, projectLimiter, user.id, 'Лимит новых Code Mode проектов на этот час исчерпан.')) return;
     const parsed = createSchema.safeParse(request.body ?? {});
     if (!parsed.success) return sendError(reply, 400, 'Опишите задачу (от 4 символов)', 'VALIDATION');
     try {

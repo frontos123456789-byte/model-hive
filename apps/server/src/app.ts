@@ -23,6 +23,7 @@ import { registerPreviewRoutes } from './preview/routes.js';
 import { registerSettingsRoutes } from './settings/routes.js';
 import { isSameOrigin } from './auth/session.js';
 import { openSse } from './lib/sse.js';
+import { RateLimiter, takeRateLimit } from './http/rateLimit.js';
 
 export async function buildApp() {
   const app = Fastify({
@@ -76,24 +77,26 @@ export async function buildApp() {
   registerPreviewRoutes(app, { profiles, codeRepo, workspace, sandbox, hub });
   registerSettingsRoutes(app, { profiles, router, sandbox, filesystem });
 
-  app.get('/api/health', async () => {
-    const configuredModels = router.configuredCount();
+  // Public and unauthenticated, so limited per client IP and kept minimal:
+  // it only says whether the API is up and whether any model can answer.
+  // Details (env, sandbox, auth setup) are not exposed to anonymous visitors.
+  const healthLimiter = new RateLimiter(config.rateLimits.healthPerMinute, 60_000);
+  app.addHook('onClose', async () => healthLimiter.stop());
+
+  app.get('/api/health', async (request, reply) => {
+    if (!takeRateLimit(reply, healthLimiter, `ip:${request.ip}`, 'Слишком много запросов.')) return;
     return {
       ok: true,
-      env: config.nodeEnv,
-      configuredModels,
       // false means chat/Code Mode will answer with an explicit "no models" error.
-      modelsReady: configuredModels > 0 || config.mockProvider,
-      mockProvider: config.mockProvider,
-      googleAuth: config.google.configured,
-      sandbox: sandbox.capabilities(),
+      modelsReady: router.configuredCount() > 0 || config.mockProvider,
     };
   });
 
   // Unauthenticated streaming probe: verifies that proxies in front of the API
   // (Vercel rewrite, host edge) pass SSE through without buffering. Bounded:
   // five ticks, one per second, then the stream closes.
-  app.get('/api/health/stream', async (_request, reply) => {
+  app.get('/api/health/stream', async (request, reply) => {
+    if (!takeRateLimit(reply, healthLimiter, `ip:${request.ip}`, 'Слишком много запросов.')) return;
     const stream = openSse(reply);
     for (let tick = 1; tick <= 5 && !stream.closed; tick += 1) {
       stream.send('tick', { tick, at: Date.now() });

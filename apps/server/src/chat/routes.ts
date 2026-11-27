@@ -9,6 +9,7 @@ import { AllModelsFailedError } from '../routing/router.js';
 import type { ChatMessage, MessageRoute, ModelPublic } from '../types.js';
 import { openSse } from '../lib/sse.js';
 import { requireUser, sendError } from '../http/guards.js';
+import { RateLimiter, takeRateLimit } from '../http/rateLimit.js';
 import { buildChatMessages } from './prompts.js';
 
 const createSchema = z.object({ title: z.string().max(100).optional() });
@@ -37,6 +38,9 @@ export function registerChatRoutes(
   // Running generations by session. Proxies (e.g. the Vercel rewrite) do not
   // always forward a client disconnect upstream, so "stop" must be explicit.
   const active = new Map<string, { userId: string; controller: AbortController }>();
+  // Every message costs provider quota, so each user gets a budget per minute.
+  const messageLimiter = new RateLimiter(config.rateLimits.chatPerMinute, 60_000);
+  app.addHook('onClose', async () => messageLimiter.stop());
 
   app.post('/api/chat/sessions/:id/stop', async (request, reply) => {
     const user = await requireUser(request, reply, profiles, config);
@@ -95,6 +99,7 @@ export function registerChatRoutes(
   app.post('/api/chat/sessions/:id/messages', async (request, reply) => {
     const user = await requireUser(request, reply, profiles, config);
     if (!user) return;
+    if (!takeRateLimit(reply, messageLimiter, user.id, 'Слишком много сообщений подряд.')) return;
     const { id } = request.params as { id: string };
     const parsed = messageSchema.safeParse(request.body ?? {});
     if (!parsed.success) return sendError(reply, 400, 'Сообщение пустое или слишком длинное', 'VALIDATION');
