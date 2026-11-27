@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import dotenv from 'dotenv';
+import { parseAllowedEmails } from './auth/allowlist.js';
 
 const repoRoot = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 
@@ -82,9 +83,10 @@ export const config = {
   port: int(process.env.PORT, 8787),
   // Containers must listen on all interfaces; local dev stays on loopback.
   host: process.env.HOST || (isProduction ? '0.0.0.0' : '127.0.0.1'),
-  // The API runs behind the Vercel rewrite and the host's edge proxy. Client IPs
-  // are only used for logs (never for auth or limits), so trusting X-Forwarded-*
-  // is safe and gives correct protocol/host detection.
+  // The API runs behind the Vercel rewrite and the host's edge proxy. Trusting
+  // X-Forwarded-* gives correct protocol/host detection and the client IP. The IP
+  // is never used for auth; it only keys the per-IP limits on /api/health.
+  // Logged-in features are limited per user, not per IP.
   trustProxy: bool(process.env.TRUST_PROXY, isProduction),
   appUrl: process.env.APP_URL ?? 'http://localhost:8787',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
@@ -93,6 +95,15 @@ export const config = {
   // Never on in production, regardless of env (also enforced above).
   devAuth: !isProduction && bool(process.env.DEV_AUTH, true),
   mockProvider: !isProduction && bool(process.env.MOCK_PROVIDER, true),
+  // Who may sign in with Google (comma-separated, case-insensitive). Empty in
+  // production means nobody can sign in with Google (fail closed).
+  allowedEmails: parseAllowedEmails(process.env.ALLOWED_EMAILS),
+  // Simple in-memory limits (single instance). See apps/server/src/http/rateLimit.ts.
+  rateLimits: {
+    chatPerMinute: int(process.env.RATE_LIMIT_CHAT_PER_MIN, 20),
+    codePerHour: int(process.env.RATE_LIMIT_CODE_PER_HOUR, 10),
+    healthPerMinute: int(process.env.RATE_LIMIT_HEALTH_PER_MIN, 30),
+  },
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID ?? '',
     clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
@@ -134,4 +145,10 @@ export const config = {
 // A stable local fallback keeps `npm run dev` working out of the box.
 if (!config.sessionSecret) {
   config.sessionSecret = 'model-hive-insecure-development-secret';
+}
+
+if (isProduction && config.google.configured && config.allowedEmails.size === 0) {
+  // Not fatal (the API still serves health checks), but Google sign-in is refused
+  // for everyone until ALLOWED_EMAILS is set.
+  console.warn('[auth] ALLOWED_EMAILS is empty: Google sign-in is disabled in production until you set it.');
 }

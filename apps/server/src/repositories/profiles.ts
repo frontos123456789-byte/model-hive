@@ -3,6 +3,9 @@ import { join } from 'node:path';
 import { JsonStore } from '../lib/jsonStore.js';
 import type { AuthUser, McpBinding, UserProfile } from '../types.js';
 
+/** Local-only account used by the dev login (never available in production). */
+export const DEV_USER_EMAIL = 'dev@modelhive.local';
+
 interface ProfilesDocument {
   profiles: UserProfile[];
 }
@@ -58,7 +61,7 @@ export class ProfileRepository {
   async createDevUser(): Promise<UserProfile> {
     return this.upsertIdentity({
       id: 'dev',
-      email: 'dev@modelhive.local',
+      email: DEV_USER_EMAIL,
       name: 'Dev Pilot',
       avatarUrl: null,
     });

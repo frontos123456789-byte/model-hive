@@ -5,6 +5,7 @@ import { config } from '../env.js';
 import type { ProfileRepository } from '../repositories/profiles.js';
 import type { UserProfile } from '../types.js';
 import { clearSessionCookie, getCurrentUser, setSessionCookie } from './session.js';
+import { googleSignInDecision } from './allowlist.js';
 
 interface OAuthState {
   codeVerifier: string;
@@ -52,6 +53,11 @@ export function registerAuthRoutes(app: FastifyInstance, profiles: ProfileReposi
   app.get('/api/auth/google', async (request, reply) => {
     if (!config.google.configured) {
       return reply.redirect(`${frontendBase()}/login?error=google_not_configured`);
+    }
+    if (config.isProduction && config.allowedEmails.size === 0) {
+      // Fail closed: without an allowlist anyone with a Google account could
+      // spend the server's API keys.
+      return reply.redirect(`${frontendBase()}/login?error=allowlist_empty`);
     }
     const state = randomBytes(24).toString('base64url');
     const codeVerifier = randomBytes(48).toString('base64url');
@@ -111,6 +117,16 @@ export function registerAuthRoutes(app: FastifyInstance, profiles: ProfileReposi
         email_verified?: boolean;
       };
       if (!info.email) return reply.redirect(`${frontendBase()}/login?error=oauth_email`);
+      const decision = googleSignInDecision({
+        email: info.email,
+        emailVerified: info.email_verified,
+        allowed: config.allowedEmails,
+        isProduction: config.isProduction,
+      });
+      if (decision !== 'ok') {
+        request.log.warn({ decision }, 'Google sign-in refused by ALLOWED_EMAILS');
+        return reply.redirect(`${frontendBase()}/login?error=${decision}`);
+      }
       const profile = await profiles.upsertIdentity({
         id: info.email,
         email: info.email,
@@ -135,7 +151,7 @@ export function registerAuthRoutes(app: FastifyInstance, profiles: ProfileReposi
   });
 
   app.get('/api/auth/me', async (request, reply) => {
-    const user = await getCurrentUser(request, profiles, config.sessionSecret);
+    const user = await getCurrentUser(request, profiles, config.sessionSecret, config);
     if (!user) return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Нужен вход' } });
     return { user: publicProfile(user) };
   });
