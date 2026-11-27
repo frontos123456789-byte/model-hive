@@ -14,6 +14,9 @@ const ERRORS: Record<string, string> = {
   oauth_email: 'В профиле Google нет email.',
   oauth_failed: 'Не удалось завершить вход через Google.',
   oauth_bad_request: 'Некорректный ответ OAuth.',
+  email_not_allowed: 'Этот Google-аккаунт не в списке разрешённых (ALLOWED_EMAILS). Попросите владельца добавить ваш email.',
+  email_unverified: 'Email этого Google-аккаунта не подтверждён.',
+  allowlist_empty: 'Вход через Google закрыт: на сервере не задан ALLOWED_EMAILS.',
 };
 
 export function LoginPage() {

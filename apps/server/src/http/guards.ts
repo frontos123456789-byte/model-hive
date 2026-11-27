@@ -5,6 +5,8 @@ import { getCurrentUser } from '../auth/session.js';
 
 interface AuthConfig {
   sessionSecret: string;
+  allowedEmails?: Set<string>;
+  isProduction?: boolean;
 }
 
 export async function requireUser(
@@ -13,7 +15,7 @@ export async function requireUser(
   profiles: ProfileRepository,
   config: AuthConfig,
 ): Promise<UserProfile | null> {
-  const user = await getCurrentUser(request, profiles, config.sessionSecret);
+  const user = await getCurrentUser(request, profiles, config.sessionSecret, config);
   if (!user) {
     reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Войдите, чтобы продолжить' } });
     return null;

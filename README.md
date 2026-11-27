@@ -107,14 +107,15 @@ npm start
 fly launch --no-deploy --copy-config
 fly volumes create model_hive_data --size 1
 fly secrets set SESSION_SECRET=<64 hex> APP_URL=https://<vercel-url> WEB_ORIGIN=https://<vercel-url> \
-  GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... OPENROUTER_API_KEY=...
+  GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... OPENROUTER_API_KEY=... \
+  ALLOWED_EMAILS=you@gmail.com
 fly deploy
 curl https://<api-host>/api/health
 ```
 
 ### Vercel
 
-1. В `vercel.json` замените `REPLACE_WITH_API_HOST` на хост API.
+1. `vercel.json` уже проксирует `/api/*` на `https://model-hive-api.fly.dev`. Менять нужно, только если API живёт на другом хосте: поправьте `destination` первого rewrite.
 2. Импортируйте репозиторий, Root Directory — корень репо (npm workspaces). Build/output/install уже заданы в `vercel.json`.
 3. Переменные окружения на Vercel **не нужны**: фронтенд не содержит ключей.
 4. Google OAuth redirect URI: `https://<vercel-url>/api/auth/google/callback`.
@@ -133,6 +134,8 @@ curl https://<api-host>/api/health
 | `SERVE_WEB` | `false` (SPA отдаёт Vercel) |
 | `DATA_DIR` | `/data` (persistent volume) |
 | `GOOGLE_CLIENT_ID/SECRET` | OAuth |
+| `ALLOWED_EMAILS` | **обязательно**: через запятую, кому можно входить через Google (регистр не важен). Пусто в production → вход через Google закрыт для всех |
+| `RATE_LIMIT_CHAT_PER_MIN` / `RATE_LIMIT_CODE_PER_HOUR` / `RATE_LIMIT_HEALTH_PER_MIN` | необязательно; по умолчанию `20` / `10` / `30` |
 | `OPENROUTER_API_KEY` и др. | хотя бы один ключ, иначе чат и Code Mode явно отвечают «Нет доступных моделей», а `/api/health` → `modelsReady:false` |
 
 ### Rollback
@@ -179,7 +182,12 @@ GOOGLE_AI_API_KEY=...
    WEB_ORIGIN=http://localhost:5173
    DEV_AUTH=false
    ```
-4. Откройте `/login` и войдите через Google.
+4. Добавьте свою почту в список разрешённых (без этого в production вход через Google закрыт для всех):
+   ```env
+   ALLOWED_EMAILS=you@gmail.com,friend@gmail.com
+   ```
+   Регистр букв не важен. Если убрать адрес из списка, его сессия перестаёт работать при следующем запросе. Локально (не production) пустой список пускает любой Google-аккаунт.
+5. Откройте `/login` и войдите через Google.
 
 Вход только через Google OAuth; SMS/пароли не реализованы. Сессия — подписанная HttpOnly cookie, SameSite=Lax. OAuth использует `state` + PKCE.
 
@@ -258,6 +266,10 @@ model-hive/
 | `DATA_DIR` | каталог JSON-данных и workspace (`.data`) |
 | `DEV_AUTH` | локальный вход без Google; **только dev** |
 | `GOOGLE_CLIENT_ID/SECRET` | Google OAuth |
+| `ALLOWED_EMAILS` | кому можно входить через Google (через запятую); пусто в production = никому |
+| `RATE_LIMIT_CHAT_PER_MIN` | сообщений в чат на пользователя в минуту (по умолчанию 20) |
+| `RATE_LIMIT_CODE_PER_HOUR` | новых Code Mode проектов на пользователя в час (по умолчанию 10) |
+| `RATE_LIMIT_HEALTH_PER_MIN` | запросов к `/api/health` и `/api/health/stream` с одного IP в минуту (по умолчанию 30) |
 | `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY`, `GOOGLE_AI_API_KEY` | провайдеры |
 | `MOCK_PROVIDER` | локальные demo-модели |
 | `SANDBOX_MODE` | `auto` / `docker` / `process` |
@@ -283,7 +295,7 @@ npm test
 npm run build
 ```
 
-`vitest` покрывает классификатор, парсер бандлов, path traversal, live-tracker активного файла, валидацию production-конфига и выключенную песочницу (14 тестов). CI (`.github/workflows/ci.yml`): install → typecheck → test → build → скан бандла на ключи.
+`vitest` покрывает классификатор, парсер бандлов, path traversal, live-tracker активного файла, валидацию production-конфига, выключенную песочницу, а также безопасность: `401` без входа, `403` без/с чужим `Origin`, отказ почте не из `ALLOWED_EMAILS`, лимиты запросов (сервер) и фильтр ссылок в Markdown (веб). CI (`.github/workflows/ci.yml`): install → typecheck → test → build → скан бандла на ключи.
 
 ## Известные ограничения / следующие шаги
 
@@ -299,7 +311,12 @@ npm run build
 ## Безопасность
 
 - Секреты только в `.env`; `.env` в `.gitignore`.
-- Cookie HttpOnly/SameSite; проверка Origin на мутирующих API-запросах.
+- Cookie HttpOnly/SameSite; проверка Origin на мутирующих API-запросах (запрос без `Origin` тоже отклоняется, `403`).
+- Вход через Google только для почт из `ALLOWED_EMAILS`; пустой список в production = вход закрыт.
+- Лимиты запросов: чат и Code Mode на пользователя, `/api/health*` на IP (в памяти, один инстанс).
+- `/api/health` публично отдаёт только `{ ok, modelsReady }`.
+- Ссылки в ответах моделей кликабельны только для `http`, `https`, `mailto`; остальное (например `javascript:`) показывается текстом.
+- Сайт нельзя встроить в чужой iframe (`frame-ancestors 'none'`, `X-Frame-Options: DENY` в `vercel.json`); production-сборка без source maps.
 - Sandboxed iframe без same-origin и с `connect-src 'none'`.
 - Workspace paths нормализуются и блокируют `..`, `.git`, `.env`, `node_modules`.
 - Пользовательский Node-код — отдельный процесс/контейнер, не основной процесс API.

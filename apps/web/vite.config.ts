@@ -15,6 +15,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    // Source maps would publish the full original source code next to the site.
+    sourcemap: false,
   },
 });

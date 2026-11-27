@@ -4,7 +4,7 @@
 param([string]$App = 'model-hive-api')
 
 $ErrorActionPreference = 'Stop'
-$names = @('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'OPENROUTER_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY', 'GOOGLE_AI_API_KEY')
+$names = @('ALLOWED_EMAILS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'OPENROUTER_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY', 'GOOGLE_AI_API_KEY')
 $lines = New-Object System.Collections.Generic.List[string]
 
 foreach ($name in $names) {
