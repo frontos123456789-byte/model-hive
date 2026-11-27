@@ -1,7 +1,7 @@
 # Example Fly.io config for the API (Option A). Any Docker host with a
 # persistent volume works the same way (Railway, Render paid disk, a VPS).
 # Secrets are set with `fly secrets set`, never in this file.
-app = "model-hive-api"
+app = "model-hive"
 primary_region = "fra"
 
 [build]
@@ -14,6 +14,9 @@ primary_region = "fra"
   DATA_DIR = "/data"
   SERVE_WEB = "false"
   SANDBOX_MODE = "off"
+  DEV_AUTH = "false"
+  MOCK_PROVIDER = "false"
+  TRUST_PROXY = "true"
   # Public origin: the SPA on Vercel proxies /api here, so both are the Vercel URL.
   APP_URL = "https://model-hive.vercel.app"
   WEB_ORIGIN = "https://model-hive.vercel.app"
