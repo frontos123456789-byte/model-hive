@@ -1,39 +1,44 @@
-# Example Fly.io config for the API (Option A). Any Docker host with a
-# persistent volume works the same way (Railway, Render paid disk, a VPS).
-# Secrets are set with `fly secrets set`, never in this file.
-app = "model-hive-api"
-primary_region = "fra"
+# fly.toml app configuration file generated for model-hive on 2026-11-27T08:50:34Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'model-hive'
+primary_region = 'iad'
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = 'Dockerfile'
 
 [env]
-  NODE_ENV = "production"
-  HOST = "0.0.0.0"
-  PORT = "8787"
-  DATA_DIR = "/data"
-  SERVE_WEB = "false"
-  SANDBOX_MODE = "off"
-  # Public origin: the SPA on Vercel proxies /api here, so both are the Vercel URL.
-  APP_URL = "https://model-hive.vercel.app"
-  WEB_ORIGIN = "https://model-hive.vercel.app"
-  OPENROUTER_SITE_URL = "https://model-hive.vercel.app"
+  APP_URL = 'https://model-hive.vercel.app'
+  DATA_DIR = '/data'
+  HOST = '0.0.0.0'
+  NODE_ENV = 'production'
+  OPENROUTER_SITE_URL = 'https://model-hive.vercel.app'
+  PORT = '8787'
+  SANDBOX_MODE = 'off'
+  SERVE_WEB = 'false'
+  WEB_ORIGIN = 'https://model-hive.vercel.app'
 
 [[mounts]]
-  source = "model_hive_data"
-  destination = "/data"
+  source = 'model_hive_data'
+  destination = '/data'
 
 [http_service]
-  internal_port = 8787
+  internal_port = 8080
   force_https = true
-  # JSON store + in-memory OAuth state/Code Mode workers => exactly one machine.
-  auto_stop_machines = "off"
+  auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
 
   [[http_service.checks]]
-    grace_period = "20s"
-    interval = "30s"
-    method = "GET"
-    path = "/api/health"
-    timeout = "5s"
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '20s'
+    method = 'GET'
+    path = '/api/health'
+
+[[vm]]
+  memory = '256mb'
+  cpu_kind = 'shared'
+  cpus = 1
