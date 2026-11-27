@@ -1,7 +1,7 @@
 # Prompts for production secrets with hidden input and sends them to Fly.io.
 # Values never appear on screen, in shell history or in this repository.
 # Leave a prompt empty to skip that secret.
-param([string]$App = 'model-hive-api')
+param([string]$App = 'model-hive')
 
 $ErrorActionPreference = 'Stop'
 $names = @('ALLOWED_EMAILS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'OPENROUTER_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY', 'GOOGLE_AI_API_KEY')
