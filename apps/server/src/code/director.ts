@@ -60,6 +60,8 @@ import { CODE_AGENT_SYSTEM } from '../agent/prompts.js';
 import { runAgentLoop } from '../agent/loop.js';
 import { toolsFor } from '../agent/registry.js';
 import { bundleFromAgent } from './materialize.js';
+import { MODEL_CATALOG } from '../models/catalog.js';
+import { assignCodePlan } from '../orchestrator/run.js';
 
 const MAX_ACTIVITY = 40;
 
@@ -429,15 +431,45 @@ export class CodeDirector {
   ): Promise<void> {
     try {
       project.status = 'generating';
-      project.phase = `${team.length} агента сами планируют шаги`;
+      project.phase = 'Оркестратор решает, кто что пишет';
       this.hub.publish(project.id, 'project.status', { status: project.status, phase: project.phase });
       await this.persist(project);
+
+      let assigned = new Map<string, { title: string; brief: string; modelId: string }>();
+      try {
+        assigned = await assignCodePlan(this.router, MODEL_CATALOG, project.brief, team, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted || isAbortError(error)) throw error;
+      }
+      if (assigned.size > 0) {
+        this.phase(project, `Оркестратор раздал ${assigned.size} задачи`);
+        this.hub.publish(project.id, 'plan', {
+          steps: [...assigned.entries()].map(([branchId, task]) => ({ branchId, title: task.title })),
+        });
+      }
 
       let completed = 0;
       await Promise.all(
         project.branches.map(async (branch) => {
           branch.projectId = project.id;
-          await this.runBranch(project, branch, reviewer, controller);
+          const task = assigned.get(branch.id);
+          if (assigned.size > 0 && !task) {
+            branch.status = 'failed';
+            branch.detail = 'оркестратор не выбрал эту ветку';
+            branch.error = null;
+            this.publishStatus(branch);
+            return;
+          }
+          if (task) {
+            const model = team.find((entry) => entry.id === task.modelId);
+            if (model) {
+              branch.modelId = model.id;
+              branch.modelLabel = model.label;
+              branch.modelColor = model.color;
+            }
+            this.record(branch, 'plan', task.title, 'info');
+          }
+          await this.runBranch(project, branch, reviewer, controller, task?.brief);
           completed += 1;
           project.totalOutputTokens = project.branches.reduce((sum, entry) => sum + entry.usage.outputTokens, 0);
           if (!controller.signal.aborted) {
@@ -1052,13 +1084,14 @@ export class CodeDirector {
     branch: Branch,
     reviewer: ModelPublic | null,
     controller: AbortController,
+    instruction?: string,
   ): Promise<void> {
     branch.projectId = project.id;
     branch.status = 'writing';
     branch.detail = 'подключается к модели';
     this.publishStatus(branch);
     try {
-      let generated = await this.driveAgent(project, branch, controller.signal, project.brief, 'пишет проект');
+      let generated = await this.driveAgent(project, branch, controller.signal, instruction ?? project.brief, 'пишет проект');
       let parsed = bundleFromAgent(generated);
       const parseProblems: string[] = [];
       if (!parsed.ok) {

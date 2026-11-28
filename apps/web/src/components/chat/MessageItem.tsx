@@ -4,6 +4,7 @@ import type { AgentSource, AgentStepView, ChatMessage, ChatStreamState, ModelPub
 import { ModelBadge } from '../ModelBadge';
 import { Markdown } from '../Markdown';
 import { safeHref } from '../../lib/safeHref';
+import { ActivityTimeline, PlanList } from './OrchestraView';
 
 function copyText(text: string) {
   void navigator.clipboard.writeText(text).catch(() => undefined);
@@ -166,6 +167,7 @@ export function MessageItem({
             <span>{message.error}</span>
           </div>
         )}
+        {message.orchestra && <PlanList steps={message.orchestra.steps} reason={message.orchestra.reason} />}
         {message.agent && <ToolSteps steps={message.agent.steps} />}
         {message.content ? <Markdown content={message.content} /> : !message.error && <p className="muted">Пустой ответ.</p>}
         {message.agent && <Sources sources={message.agent.sources} />}
@@ -212,6 +214,9 @@ export function StreamingMessage({ stream, models }: { stream: ChatStreamState; 
           </div>
         )}
 
+        <PlanList steps={stream.plan} reason={stream.planReason} open={!stream.done} />
+        <ActivityTimeline workers={stream.workers} open={!stream.done} />
+        {stream.critic && <p className="critic-line">{stream.critic.modelLabel}: {stream.critic.summary}</p>}
         <ToolSteps steps={stream.steps} />
         {stream.content ? (
           <>

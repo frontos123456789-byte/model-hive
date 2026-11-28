@@ -121,6 +121,16 @@ export async function streamRegenerate(
   await readChatStream(response, signal, onEvent);
 }
 
+export async function steerChat(sessionId: string, instruction: string): Promise<void> {
+  const response = await fetch(`/api/chat/sessions/${sessionId}/steer`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ instruction }),
+    credentials: 'same-origin',
+  });
+  if (!response.ok) throw new Error('Не удалось отправить уточнение');
+}
+
 export async function streamEdit(
   sessionId: string,
   messageId: string,

@@ -13,7 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, post } from '../lib/api';
-import { streamChat, streamEdit, streamRegenerate, type ChatRequestOptions } from '../lib/sse';
+import { steerChat, streamChat, streamEdit, streamRegenerate, type ChatRequestOptions } from '../lib/sse';
 import type {
   ChatMessage,
   ChatRouting,
@@ -27,6 +27,8 @@ import { useApp } from '../state/AppContext';
 import { SessionSidebar } from '../components/chat/SessionSidebar';
 import { MessageItem, StreamingMessage } from '../components/chat/MessageItem';
 import { Composer, type ComposerRouting } from '../components/chat/Composer';
+import { ArtifactPanel } from '../components/chat/OrchestraView';
+import type { ArtifactView, PlanStepView, WorkerView } from '../types';
 
 const SUGGESTIONS = [
   {
@@ -63,6 +65,23 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
 
+function emptyStream(): ChatStreamState {
+  return {
+    role: 'assistant',
+    content: '',
+    model: null,
+    task: null,
+    confidence: null,
+    warnings: [],
+    steps: [],
+    sources: [],
+    plan: [],
+    planReason: '',
+    workers: [],
+    artifacts: [],
+  };
+}
+
 export function ChatPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -82,6 +101,8 @@ export function ChatPage() {
   const [stream, setStream] = useState<ChatStreamState | null>(null);
   const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [panel, setPanel] = useState<'sources' | 'artifact' | null>(null);
+  const [steer, setSteer] = useState('');
   const [modelsData, setModelsData] = useState<ModelsResponse | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -266,8 +287,69 @@ export function ChatPage() {
         for (const source of incoming) {
           if (source?.url && !sources.some((item) => item.url === source.url)) sources.push(source);
         }
-        return { ...current, steps, sources };
+        const stepId = String(data.stepId ?? '');
+        const workers = stepId
+          ? current.workers.map((worker) => {
+              if (worker.stepId !== stepId) return worker;
+              const tools = [...worker.tools];
+              const toolIndex = tools.findIndex((tool) => tool.id === id);
+              if (toolIndex >= 0) tools[toolIndex] = { ...tools[toolIndex], ...next };
+              else tools.push(next);
+              return { ...worker, tools };
+            })
+          : current.workers;
+        return { ...current, steps, sources, workers };
       });
+    } else if (event.event === 'plan' || event.event === 'plan_update') {
+      const steps = Array.isArray(data.steps) ? (data.steps as PlanStepView[]) : [];
+      setStream((current) => (current ? { ...current, plan: steps, planReason: String(data.reason ?? current.planReason) } : current));
+    } else if (event.event === 'worker') {
+      const phase = String(data.phase ?? '');
+      const stepId = String(data.stepId ?? '');
+      setStream((current) => {
+        if (!current) return current;
+        const workers = [...current.workers];
+        const index = workers.findIndex((worker) => worker.stepId === stepId);
+        if (phase === 'start') {
+          const model = (data.model ?? {}) as { label?: string; color?: string };
+          const next: WorkerView = {
+            stepId,
+            title: String(data.title ?? ''),
+            modelLabel: String(model.label ?? ''),
+            modelColor: String(model.color ?? ''),
+            preview: '',
+            status: 'active',
+            tools: [],
+          };
+          if (index >= 0) workers[index] = { ...workers[index], ...next, tools: workers[index]?.tools ?? [] };
+          else workers.push(next);
+          const plan = current.plan.map((step) => (step.id === stepId ? { ...step, status: 'active', modelLabel: next.modelLabel, modelColor: next.modelColor } : step));
+          return { ...current, workers, plan };
+        }
+        if (index < 0) return current;
+        const worker = workers[index];
+        if (!worker) return current;
+        if (phase === 'delta') workers[index] = { ...worker, preview: `${worker.preview}${String(data.content ?? '')}`.slice(-400) };
+        if (phase === 'end') workers[index] = { ...worker, status: data.ok ? 'done' : 'failed', preview: String(data.preview ?? worker.preview) };
+        const plan = current.plan.map((step) => (step.id === stepId && phase === 'end' ? { ...step, status: data.ok ? 'done' : 'failed' } : step));
+        return { ...current, workers, plan };
+      });
+    } else if (event.event === 'critic') {
+      setStream((current) => current ? { ...current, critic: { ok: Boolean(data.ok), summary: String(data.summary ?? ''), modelLabel: String(data.modelLabel ?? '') } } : current);
+    } else if (event.event === 'artifact') {
+      const artifact = data as unknown as ArtifactView;
+      if (artifact?.content) {
+        setStream((current) => (current ? { ...current, artifacts: [...current.artifacts, artifact] } : current));
+        setPanel('artifact');
+      }
+    } else if (event.event === 'source') {
+      const url = String(data.url ?? '');
+      if (url) {
+        setStream((current) => {
+          if (!current || current.sources.some((item) => item.url === url)) return current;
+          return { ...current, sources: [...current.sources, { title: String(data.title ?? url), url }] };
+        });
+      }
     } else if (event.event === 'delta') {
       const chunk = String(data.content ?? '');
       if (chunk) setStream((current) => (current ? { ...current, content: current.content + chunk } : current));
@@ -298,7 +380,7 @@ export function ChatPage() {
     nearBottom.current = true;
     window.dispatchEvent(new CustomEvent('mh-close-sidebar'));
     setBusy(true);
-    setStream({ role: 'assistant', content: '', model: null, task: null, confidence: null, warnings: [], steps: [], sources: [] });
+    setStream(emptyStream());
     return controller;
   };
 
@@ -331,16 +413,7 @@ export function ChatPage() {
       createdAt: new Date().toISOString(),
     };
     setPendingUser(localUser);
-    setStream({
-      role: 'assistant',
-      content: '',
-      model: null,
-      task: null,
-      confidence: null,
-      warnings: [],
-      steps: [],
-      sources: [],
-    });
+    setStream(emptyStream());
 
     let target = sessionRef.current;
     let targetId = target?.id;
@@ -555,7 +628,7 @@ export function ChatPage() {
   const poolCount = activeModels.length;
 
   return (
-    <div className={`chat-page ${showEmpty ? 'chat-page--empty' : ''}`}>
+    <div className={`chat-page ${showEmpty ? 'chat-page--empty' : ''} ${panel ? 'chat-page--panel' : ''}`}>
       <section className="chat-main">
         <header className="page-topbar">
           <div className="topbar-title">
@@ -646,6 +719,34 @@ export function ChatPage() {
         </div>
 
         <div className="composer-area">
+          {busy && (
+            <form
+              className="steer-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const instruction = steer.trim();
+                const sessionId = sessionRef.current?.id;
+                if (!instruction || !sessionId) return;
+                setSteer('');
+                void steerChat(sessionId, instruction).catch((error: unknown) => {
+                  toast(error instanceof Error ? error.message : 'Не удалось отправить уточнение', 'error');
+                });
+              }}
+            >
+              <input value={steer} onChange={(event) => setSteer(event.target.value)} placeholder="Уточнить по ходу" aria-label="Уточнить по ходу" />
+              <button type="submit" disabled={!steer.trim()}>Направить</button>
+            </form>
+          )}
+          {(stream?.sources.length || stream?.artifacts.length || lastAssistant?.agent?.sources?.length || lastAssistant?.orchestra?.artifacts?.length) ? (
+            <div className="panel-openers">
+              {(stream?.artifacts.length || lastAssistant?.orchestra?.artifacts?.length) ? (
+                <button type="button" onClick={() => setPanel('artifact')}>Материал</button>
+              ) : null}
+              {(stream?.sources.length || lastAssistant?.agent?.sources?.length) ? (
+                <button type="button" onClick={() => setPanel('sources')}>Источники</button>
+              ) : null}
+            </div>
+          ) : null}
           <Composer
             value={draft}
             onChange={setDraft}
@@ -662,6 +763,15 @@ export function ChatPage() {
           />
         </div>
       </section>
+      {panel && (
+        <ArtifactPanel
+          mode={panel === 'sources' || (stream?.artifacts.length ?? lastAssistant?.orchestra?.artifacts?.length ?? 0) === 0 ? 'sources' : panel}
+          artifacts={stream?.artifacts.length ? stream.artifacts : lastAssistant?.orchestra?.artifacts ?? []}
+          sources={stream?.sources.length ? stream.sources : lastAssistant?.agent?.sources ?? []}
+          onClose={() => setPanel(null)}
+          onMode={setPanel}
+        />
+      )}
     </div>
   );
 }

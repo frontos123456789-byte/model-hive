@@ -1,5 +1,5 @@
 import { config } from '../env.js';
-import { parseDuckDuckGoHtml, type SearchHit } from './html.js';
+import { parseDuckDuckGoHtml, parseDuckDuckGoLite, type SearchHit } from './html.js';
 import { guardedFetch, type DnsLookup } from './ssrf.js';
 
 export interface SearchDeps {
@@ -57,16 +57,28 @@ async function searchBrave(query: string, deps: SearchDeps, key: string): Promis
 }
 
 async function searchDuckDuckGo(query: string, deps: SearchDeps): Promise<SearchHit[]> {
-  const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-  const response = await guardedFetch(url, {
+  const headers = { 'user-agent': 'Mozilla/5.0 (compatible; ModelHive/1.0)' };
+  const htmlUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+  const response = await guardedFetch(htmlUrl, {
     signal: deps.signal,
     timeoutMs: 12_000,
     maxBytes: 800_000,
     fetchImpl: deps.fetchImpl,
     lookup: deps.lookup,
+    headers,
   });
-  if (response.status >= 400) throw new Error(`Поиск HTTP ${response.status}`);
-  return parseDuckDuckGoHtml(response.body, deps.limit ?? 5);
+  const htmlHits = response.status < 400 ? parseDuckDuckGoHtml(response.body, deps.limit ?? 5) : [];
+  if (htmlHits.length > 0) return htmlHits;
+  const lite = await guardedFetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`, {
+    signal: deps.signal,
+    timeoutMs: 12_000,
+    maxBytes: 800_000,
+    fetchImpl: deps.fetchImpl,
+    lookup: deps.lookup,
+    headers,
+  });
+  if (lite.status >= 400) throw new Error(`Поиск HTTP ${lite.status}`);
+  return parseDuckDuckGoLite(lite.body, deps.limit ?? 5);
 }
 
 /**

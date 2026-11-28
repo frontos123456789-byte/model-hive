@@ -114,6 +114,12 @@ export interface ChatMessage {
   error?: string;
   route?: MessageRoute;
   agent?: { steps: AgentStepView[]; sources: AgentSource[] };
+  orchestra?: {
+    reason: string;
+    steps: PlanStepView[];
+    critic?: { ok: boolean; summary: string; modelLabel: string };
+    artifacts?: ArtifactView[];
+  };
 }
 
 export interface ChatSession {
@@ -374,6 +380,40 @@ export interface StreamRouteModel {
   contextWindow: number;
 }
 
+export interface PlanStepView {
+  id: string;
+  title: string;
+  kind: string;
+  status: string;
+  modelLabel?: string;
+  modelColor?: string;
+}
+
+export interface WorkerView {
+  stepId: string;
+  title: string;
+  modelLabel: string;
+  modelColor: string;
+  preview: string;
+  status: 'active' | 'done' | 'failed';
+  tools: AgentStepView[];
+}
+
+export interface ArtifactView {
+  id: string;
+  title: string;
+  language: string;
+  content: string;
+}
+
+export interface OrchestraViewData {
+  reason: string;
+  steps: PlanStepView[];
+  workers: WorkerView[];
+  critic?: { ok: boolean; summary: string; modelLabel: string };
+  artifacts: ArtifactView[];
+}
+
 export interface ChatStreamState {
   role: 'assistant';
   content: string;
@@ -383,6 +423,11 @@ export interface ChatStreamState {
   warnings: { modelLabel: string; message: string; status: number }[];
   steps: AgentStepView[];
   sources: AgentSource[];
+  plan: PlanStepView[];
+  planReason: string;
+  workers: WorkerView[];
+  artifacts: ArtifactView[];
+  critic?: { ok: boolean; summary: string; modelLabel: string };
   usage?: { inputTokens?: number; outputTokens?: number };
   error?: string;
   stopped?: boolean;

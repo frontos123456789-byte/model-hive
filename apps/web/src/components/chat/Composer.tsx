@@ -257,6 +257,7 @@ export function Composer({
                 placeholder="Найти модель"
                 aria-label="Найти модель"
               />
+              <p className="picker-note">Авто — оркестратор сам выбирает модели и сколько их будет.</p>
               <div className="model-picker-modes">
                 {(
                   [

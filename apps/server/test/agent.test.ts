@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { evaluateMath } from '../src/agent/math.js';
 import { convertUnits, describeToolCall, executeTool, toolsFor, type ToolContext } from '../src/agent/registry.js';
-import { parseDuckDuckGoHtml } from '../src/agent/html.js';
+import { parseDuckDuckGoHtml, parseDuckDuckGoLite } from '../src/agent/html.js';
 import { searchWeb } from '../src/agent/search.js';
 import { guardedFetch, ipIsBlocked, SsrfError } from '../src/agent/ssrf.js';
 import { runSandboxedJavaScript } from '../src/agent/sandbox.js';
@@ -87,6 +87,8 @@ describe('web search fallback', () => {
   it('parses DuckDuckGo HTML and uses it when no keys are set', async () => {
     const html = `<div class="result"><a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fdocs&rut=1">Docs</a><a class="result__snippet">How it works</a></div>`;
     expect(parseDuckDuckGoHtml(html)[0]).toMatchObject({ title: 'Docs', url: 'https://example.com/docs' });
+    const lite = `<a class="result-link" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Flite">Lite</a>`;
+    expect(parseDuckDuckGoLite(lite)[0]?.url).toBe('https://example.com/lite');
     const fetchImpl: typeof fetch = async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html' } });
     const found = await searchWeb('example docs', {
       signal,
