@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   Braces,
   Languages,
   Lightbulb,
   Menu,
   MessageSquarePlus,
+  RefreshCw,
   Route,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import { api, post } from '../lib/api';
-import { streamChat } from '../lib/sse';
+import { streamChat, streamEdit, streamRegenerate, type ChatRequestOptions } from '../lib/sse';
 import type {
   ChatMessage,
+  ChatRouting,
   ChatSession,
   ChatSessionSummary,
   ChatStreamState,
@@ -23,7 +26,7 @@ import type {
 import { useApp } from '../state/AppContext';
 import { SessionSidebar } from '../components/chat/SessionSidebar';
 import { MessageItem, StreamingMessage } from '../components/chat/MessageItem';
-import { Composer } from '../components/chat/Composer';
+import { Composer, type ComposerRouting } from '../components/chat/Composer';
 
 const SUGGESTIONS = [
   {
@@ -63,11 +66,17 @@ function isAbort(error: unknown): boolean {
 export function ChatPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { toast, authConfig } = useApp();
+  const { toast, authConfig, user } = useApp();
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
   const [session, setSession] = useState<ChatSession | null>(null);
+  const [query, setQuery] = useState('');
   const [loadingSessions, setLoadingSessions] = useState(true);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [loadingSession, setLoadingSession] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [routing, setRouting] = useState<ComposerRouting>({ mode: 'auto', modelId: null, temperature: 0.7, personaId: null });
+  const [announce, setAnnounce] = useState('');
   const [draft, setDraft] = useState('');
   const [pendingUser, setPendingUser] = useState<ChatMessage | null>(null);
   const [stream, setStream] = useState<ChatStreamState | null>(null);
@@ -89,15 +98,28 @@ export function ChatPage() {
   }, [session]);
   const lastModel = lastAssistant ? models.find((model) => model.id === lastAssistant.modelId) : null;
 
-  const loadSessions = useCallback(async () => {
+  const loadSessions = useCallback(async (term = '') => {
     try {
-      const result = await api<{ sessions: ChatSessionSummary[] }>('/api/chat/sessions');
+      const suffix = term.trim() ? `?q=${encodeURIComponent(term.trim())}` : '';
+      const result = await api<{ sessions: ChatSessionSummary[] }>(`/api/chat/sessions${suffix}`);
       setSessions(result.sessions);
-    } catch {
-      // The visible error state is handled by the session load.
+      setSessionsError(null);
+    } catch (error) {
+      setSessionsError(error instanceof Error ? error.message : 'Не удалось загрузить историю');
     } finally {
       setLoadingSessions(false);
     }
+  }, []);
+
+  const loadModels = useCallback(() => {
+    api<ModelsResponse>('/api/models')
+      .then((data) => {
+        setModelsData(data);
+        setModelsError(null);
+      })
+      .catch((error: unknown) => {
+        setModelsError(error instanceof Error ? error.message : 'Не удалось загрузить модели');
+      });
   }, []);
 
   const loadSession = useCallback(async (sessionId: string, silent = false) => {
@@ -106,22 +128,26 @@ export function ChatPage() {
       const result = await api<{ session: ChatSession }>(`/api/chat/sessions/${sessionId}`);
       setSession(result.session);
       sessionRef.current = result.session;
-    } catch {
+      setSessionError(null);
+    } catch (error) {
       setSession(null);
       sessionRef.current = null;
-      toast('Диалог не найден', 'error');
-      navigate('/chat', { replace: true });
+      setSessionError(error instanceof Error ? error.message : 'Не удалось загрузить диалог');
     } finally {
       if (!silent) setLoadingSession(false);
     }
-  }, [navigate, toast]);
+  }, []);
 
   useEffect(() => {
-    void loadSessions();
-    api<ModelsResponse>('/api/models')
-      .then(setModelsData)
-      .catch(() => undefined);
-  }, [loadSessions]);
+    const handle = window.setTimeout(() => {
+      void loadSessions(query);
+    }, query.trim() ? 220 : 0);
+    return () => window.clearTimeout(handle);
+  }, [query, loadSessions]);
+
+  useEffect(() => {
+    loadModels();
+  }, [loadModels]);
 
   useEffect(() => {
     if (!id) {
@@ -154,19 +180,105 @@ export function ChatPage() {
   }, []);
 
   useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') {
-        event.preventDefault();
-        startNewChat();
-      }
-      if (event.key === 'Escape') setSidebarOpen(false);
+    if (!session) return;
+    const stored: ChatRouting | undefined = session.routing;
+    setRouting({
+      mode: stored?.modelId ? 'model' : stored?.mode && stored.mode !== 'model' ? stored.mode : 'auto',
+      modelId: stored?.modelId ?? null,
+      temperature: stored?.temperature ?? 0.7,
+      personaId: stored?.personaId ?? null,
+    });
+  }, [session?.id]);
+
+  const requestOptions = useCallback((): ChatRequestOptions => {
+    return {
+      temperature: routing.temperature,
+      preference: routing.mode === 'model' ? 'auto' : routing.mode,
+      modelId: routing.mode === 'model' ? routing.modelId : null,
+      personaId: routing.personaId,
     };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  });
+  }, [routing]);
 
   const updateStream = (updater: (current: ChatStreamState) => ChatStreamState) => {
     setStream((current) => (current ? updater(current) : current));
+  };
+
+  const handleEvent = (event: { event: string; data: unknown }) => {
+    const data = (event.data ?? {}) as Record<string, unknown>;
+    if (event.event === 'classified') {
+      setStream((current) =>
+        current
+          ? {
+              ...current,
+              task: data.task as TaskKind,
+              confidence: typeof data.confidence === 'number' ? data.confidence : null,
+            }
+          : current,
+      );
+    } else if (event.event === 'route') {
+      const model = data.model as ChatStreamState['model'];
+      setStream((current) => (current ? { ...current, model } : current));
+    } else if (event.event === 'warning') {
+      setStream((current) =>
+        current
+          ? {
+              ...current,
+              warnings: [
+                ...current.warnings,
+                {
+                  modelLabel: String(data.modelLabel ?? 'модель'),
+                  message: String(data.message ?? 'переключение'),
+                  status: Number(data.status ?? 0),
+                },
+              ],
+            }
+          : current,
+      );
+    } else if (event.event === 'delta') {
+      const chunk = String(data.content ?? '');
+      if (chunk) setStream((current) => (current ? { ...current, content: current.content + chunk } : current));
+    } else if (event.event === 'usage') {
+      updateStream((current) => ({
+        ...current,
+        usage: {
+          inputTokens: data.inputTokens as number | undefined,
+          outputTokens: data.outputTokens as number | undefined,
+        },
+      }));
+    } else if (event.event === 'error') {
+      const message = String(data.message ?? 'Ошибка генерации');
+      setAnnounce(message);
+      updateStream((current) => ({ ...current, error: message, done: true }));
+    } else if (event.event === 'stopped') {
+      updateStream((current) => ({ ...current, stopped: true, done: true }));
+    } else if (event.event === 'done') {
+      const message = data.message as ChatMessage | undefined;
+      setAnnounce(message?.content || 'Ответ готов');
+      updateStream((current) => ({ ...current, done: true }));
+    }
+  };
+
+  const beginStream = () => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    nearBottom.current = true;
+    setSidebarOpen(false);
+    setBusy(true);
+    setStream({ role: 'assistant', content: '', model: null, task: null, confidence: null, warnings: [] });
+    return controller;
+  };
+
+  const finishStream = async (targetId?: string) => {
+    await delay(550);
+    if (targetId) {
+      await loadSession(targetId, true);
+      await loadSessions(query);
+      if (id !== targetId) navigate(`/chat/${targetId}`, { replace: true });
+    }
+    setStream(null);
+    setPendingUser(null);
+    setBusy(false);
+    abortRef.current = null;
   };
 
   const send = async (override?: string) => {
@@ -205,80 +317,58 @@ export function ChatPage() {
         sessionRef.current = target;
       }
 
-      await streamChat(target.id, content, controller.signal, (event) => {
-        const data = (event.data ?? {}) as Record<string, unknown>;
-        if (event.event === 'classified') {
-          setStream((current) =>
-            current
-              ? {
-                  ...current,
-                  task: data.task as TaskKind,
-                  confidence: typeof data.confidence === 'number' ? data.confidence : null,
-                }
-              : current,
-          );
-        } else if (event.event === 'route') {
-          const model = data.model as ChatStreamState['model'];
-          setStream((current) => (current ? { ...current, model } : current));
-        } else if (event.event === 'warning') {
-          setStream((current) =>
-            current
-              ? {
-                  ...current,
-                  warnings: [
-                    ...current.warnings,
-                    {
-                      modelLabel: String(data.modelLabel ?? 'модель'),
-                      message: String(data.message ?? 'переключение'),
-                      status: Number(data.status ?? 0),
-                    },
-                  ],
-                }
-              : current,
-          );
-        } else if (event.event === 'delta') {
-          const chunk = String(data.content ?? '');
-          if (chunk) setStream((current) => (current ? { ...current, content: current.content + chunk } : current));
-        } else if (event.event === 'usage') {
-          updateStream((current) => ({
-            ...current,
-            usage: {
-              inputTokens: data.inputTokens as number | undefined,
-              outputTokens: data.outputTokens as number | undefined,
-            },
-          }));
-        } else if (event.event === 'error') {
-          updateStream((current) => ({
-            ...current,
-            error: String(data.message ?? 'Ошибка генерации'),
-            done: true,
-          }));
-        } else if (event.event === 'stopped') {
-          updateStream((current) => ({ ...current, stopped: true, done: true }));
-        } else if (event.event === 'done') {
-          updateStream((current) => ({ ...current, done: true }));
-        }
-      });
+      await streamChat(target.id, content, controller.signal, handleEvent, requestOptions());
     } catch (error) {
       if (isAbort(error)) {
         toast('Генерация остановлена', 'info');
       } else {
         const message = error instanceof Error ? error.message : 'Не удалось получить ответ';
+        setAnnounce(message);
         setStream((current) => (current ? { ...current, error: message, done: true } : current));
         toast(message, 'error');
         if (!targetId) setDraft(content);
       }
     } finally {
-      await delay(550);
-      if (targetId) {
-        await loadSession(targetId, true);
-        await loadSessions();
-        if (id !== targetId) navigate(`/chat/${targetId}`, { replace: true });
+      await finishStream(targetId);
+    }
+  };
+
+  const regenerate = async () => {
+    const targetId = sessionRef.current?.id;
+    if (!targetId || busy) return;
+    const controller = beginStream();
+    try {
+      await streamRegenerate(targetId, controller.signal, handleEvent);
+    } catch (error) {
+      if (!isAbort(error)) {
+        const message = error instanceof Error ? error.message : 'Не удалось повторить ответ';
+        setAnnounce(message);
+        toast(message, 'error');
       }
-      setStream(null);
-      setPendingUser(null);
-      setBusy(false);
-      abortRef.current = null;
+    } finally {
+      await finishStream(targetId);
+    }
+  };
+
+  const editMessage = async (messageId: string, content: string) => {
+    const current = sessionRef.current;
+    if (!current || busy) return;
+    const index = current.messages.findIndex((message) => message.id === messageId);
+    if (index < 0) return;
+    setSession({ ...current, messages: current.messages.slice(0, index) });
+    sessionRef.current = { ...current, messages: current.messages.slice(0, index) };
+    setPendingUser({ id: 'local-user', role: 'user', content, createdAt: new Date().toISOString() });
+    const controller = beginStream();
+    try {
+      await streamEdit(current.id, messageId, content, controller.signal, handleEvent, requestOptions());
+    } catch (error) {
+      if (!isAbort(error)) {
+        const message = error instanceof Error ? error.message : 'Не удалось отправить правку';
+        setAnnounce(message);
+        toast(message, 'error');
+      }
+    } finally {
+      await finishStream(current.id);
     }
   };
 
@@ -303,27 +393,102 @@ export function ChatPage() {
     controller.signal.addEventListener('abort', () => clearTimeout(fallback), { once: true });
   };
 
-  const startNewChat = () => {
+  const startNewChat = useCallback(() => {
     abortRef.current?.abort();
     setSession(null);
     sessionRef.current = null;
     setPendingUser(null);
     setStream(null);
     setBusy(false);
+    setSessionError(null);
     setSidebarOpen(false);
     setDraft('');
+    setRouting({ mode: 'auto', modelId: null, temperature: 0.7, personaId: null });
     navigate('/chat');
-  };
+  }, [navigate]);
+
+  useEffect(() => {
+    const onNew = () => startNewChat();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    };
+    window.addEventListener('mh-new-chat', onNew);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mh-new-chat', onNew);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [startNewChat]);
+
+  useEffect(() => {
+    const sessionId = session?.id;
+    if (!sessionId) return;
+    const handle = window.setTimeout(() => {
+      const body: ChatRouting = {
+        mode: routing.modelId ? 'model' : routing.mode === 'model' ? 'auto' : routing.mode,
+        modelId: routing.modelId,
+        temperature: routing.temperature,
+        personaId: routing.personaId,
+      };
+      void api(`/api/chat/sessions/${sessionId}`, { method: 'PATCH', body: JSON.stringify({ routing: body }) }).catch(() => undefined);
+    }, 400);
+    return () => window.clearTimeout(handle);
+  }, [routing, session?.id]);
 
   const removeSession = async (sessionId: string) => {
-    if (!window.confirm('Удалить этот диалог?')) return;
     try {
       await api(`/api/chat/sessions/${sessionId}`, { method: 'DELETE' });
       if (sessionId === activeId) startNewChat();
-      await loadSessions();
-      toast('Диалог удалён', 'success');
+      await loadSessions(query);
+      toast('Диалог удалён', 'info', {
+        duration: 8000,
+        action: {
+          label: 'Вернуть',
+          onClick: () => {
+            void api(`/api/chat/sessions/${sessionId}/restore`, { method: 'POST', body: '{}' })
+              .then(() => loadSessions(query))
+              .then(() => toast('Диалог восстановлен', 'success'))
+              .catch((error: unknown) => toast(error instanceof Error ? error.message : 'Не удалось вернуть', 'error'));
+          },
+        },
+      });
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Не удалось удалить', 'error');
+    }
+  };
+
+  const renameSession = async (sessionId: string, title: string) => {
+    try {
+      await api(`/api/chat/sessions/${sessionId}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+      if (sessionRef.current?.id === sessionId) setSession({ ...sessionRef.current, title });
+      await loadSessions(query);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Не удалось переименовать', 'error');
+    }
+  };
+
+  const pinSession = async (sessionId: string, pinned: boolean) => {
+    try {
+      await api(`/api/chat/sessions/${sessionId}`, { method: 'PATCH', body: JSON.stringify({ pinned }) });
+      await loadSessions(query);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Не удалось закрепить', 'error');
+    }
+  };
+
+  const exportSession = async (sessionId: string) => {
+    try {
+      const response = await fetch(`/api/chat/sessions/${sessionId}/export`, { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Не удалось скачать чат');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'chat.md';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Не удалось скачать чат', 'error');
     }
   };
 
@@ -334,7 +499,11 @@ export function ChatPage() {
   };
 
   const messages = session?.messages ?? [];
-  const showEmpty = !loadingSession && messages.length === 0 && !pendingUser && !stream;
+  const showEmpty = !loadingSession && !sessionError && messages.length === 0 && !pendingUser && !stream;
+  const lastAssistantId = [...messages].reverse().find((message) => message.role === 'assistant')?.id;
+  const cooling = models.filter((model) => model.health === 'cooling' || model.health === 'limited');
+  const readyCount = models.filter((model) => model.providerConfigured && model.health === 'ready').length;
+  const showModelBanner = Boolean(modelsError) || Boolean(modelsData && readyCount === 0) || cooling.length > 0;
   const headerTitle = session?.title ?? (busy ? 'Новый диалог' : 'Новый диалог');
   const poolCount = activeModels.length;
 
@@ -343,8 +512,13 @@ export function ChatPage() {
       <SessionSidebar
         sessions={sessions}
         activeId={activeId}
+        query={query}
+        onQueryChange={setQuery}
         onNew={startNewChat}
         onDelete={(sessionId) => void removeSession(sessionId)}
+        onRename={(sessionId, title) => void renameSession(sessionId, title)}
+        onPin={(sessionId, pinned) => void pinSession(sessionId, pinned)}
+        onExport={(sessionId) => void exportSession(sessionId)}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         configuredCount={poolCount}
@@ -387,11 +561,48 @@ export function ChatPage() {
           </div>
         </header>
 
+        {showModelBanner && (
+          <div className="models-banner" role="status">
+            <AlertTriangle size={16} />
+            <div>
+              <strong>{modelsError ? 'Модели недоступны' : readyCount === 0 ? 'Сейчас некому ответить' : 'Часть моделей на паузе'}</strong>
+              <p>
+                {modelsError ?? (readyCount === 0 ? 'Провайдеры не настроены или все модели остывают.' : 'Роутер пропустит их и возьмёт следующую.')}
+              </p>
+              {cooling.length > 0 && (
+                <ul>
+                  {cooling.map((model) => (
+                    <li key={model.id}>
+                      {model.label}
+                      {model.cooldownUntil ? ` · до ${new Date(model.cooldownUntil).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ' · лимит'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <button className="btn btn--ghost btn--small" type="button" onClick={loadModels}>
+              <RefreshCw size={13} /> Повторить
+            </button>
+          </div>
+        )}
+        {sessionsError && <p className="history-error">{sessionsError}</p>}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">{announce}</div>
+
         <div className="message-scroll" ref={scrollRef} onScroll={onScroll}>
           {loadingSession ? (
             <div className="chat-loading">
               <span className="spinner" />
               <p>Загружаем диалог</p>
+            </div>
+          ) : sessionError ? (
+            <div className="chat-loading">
+              <AlertTriangle size={18} />
+              <p>{sessionError}</p>
+              {id && (
+                <button className="btn btn--ghost btn--small" type="button" onClick={() => void loadSession(id)}>
+                  Повторить
+                </button>
+              )}
             </div>
           ) : showEmpty ? (
             <div className="chat-empty">
@@ -448,7 +659,14 @@ export function ChatPage() {
           ) : (
             <div className="message-feed">
               {messages.map((message) => (
-                <MessageItem key={message.id} message={message} models={models} />
+                <MessageItem
+                  key={message.id}
+                  message={message}
+                  models={models}
+                  onEdit={!busy && message.role === 'user' ? (content) => void editMessage(message.id, content) : undefined}
+                  onRegenerate={!busy && message.id === lastAssistantId ? () => void regenerate() : undefined}
+                  onRetry={!busy && message.id === lastAssistantId ? () => void regenerate() : undefined}
+                />
               ))}
               {pendingUser && <MessageItem message={pendingUser} models={models} />}
               {stream && <StreamingMessage stream={stream} models={models} />}
@@ -464,6 +682,10 @@ export function ChatPage() {
             onStop={stop}
             busy={busy}
             placeholder={session ? 'Продолжите диалог…' : 'Опишите задачу — ModelHive выберет модель…'}
+            models={models}
+            routing={routing}
+            onRoutingChange={setRouting}
+            personas={user?.personas ?? []}
           />
           <div className="composer-under">
             <span>Модель выбирается автоматически · ключи провайдеров не попадают в браузер</span>

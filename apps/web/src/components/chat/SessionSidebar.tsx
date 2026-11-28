@@ -1,14 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
+import { Download, MessageSquare, MoreHorizontal, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
 import type { ChatSessionSummary } from '../../types';
 import { formatDate } from '../../lib/api';
 
 export function SessionSidebar({
   sessions,
   activeId,
+  query,
+  onQueryChange,
   onNew,
   onDelete,
+  onRename,
+  onPin,
+  onExport,
   open,
   onClose,
   configuredCount,
@@ -17,22 +22,38 @@ export function SessionSidebar({
 }: {
   sessions: ChatSessionSummary[];
   activeId?: string;
+  query: string;
+  onQueryChange: (value: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  onRename: (id: string, title: string) => void;
+  onPin: (id: string, pinned: boolean) => void;
+  onExport: (id: string) => void;
   open: boolean;
   onClose: () => void;
   configuredCount: number;
   mock: boolean;
   loading: boolean;
 }) {
-  const [query, setQuery] = useState('');
-  const filtered = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term) return sessions;
-    return sessions.filter(
-      (session) => session.title.toLowerCase().includes(term) || session.lastSnippet.toLowerCase().includes(term),
-    );
-  }, [sessions, query]);
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuId) return;
+    const close = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuId(null);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [menuId]);
+
+  const startRename = (session: ChatSessionSummary) => {
+    setMenuId(null);
+    setRenamingId(session.id);
+    setRenameValue(session.title);
+  };
 
   return (
     <aside className={`chat-sidebar ${open ? 'chat-sidebar--open' : ''}`}>
@@ -54,16 +75,16 @@ export function SessionSidebar({
       <button className="new-chat-button" onClick={onNew}>
         <Plus size={15} />
         Новый диалог
-        <span>⌘ N</span>
+        <span>⌘⇧O</span>
       </button>
 
       <label className="sidebar-search">
         <Search size={14} />
         <input
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Поиск по истории"
-          aria-label="Поиск по истории"
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder="Поиск по сообщениям"
+          aria-label="Поиск по сообщениям"
         />
       </label>
 
@@ -74,22 +95,45 @@ export function SessionSidebar({
               <span key={item} className="skeleton session-skeleton" />
             ))}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : sessions.length === 0 ? (
           <div className="sidebar-empty">
             <MessageSquare size={20} />
             <p>{query ? 'Ничего не нашлось' : 'Здесь появятся ваши диалоги'}</p>
           </div>
         ) : (
-          filtered.map((session) => (
+          sessions.map((session) => (
             <div key={session.id} className={`session-row ${session.id === activeId ? 'session-row--active' : ''}`}>
-              <Link to={`/chat/${session.id}`} onClick={onClose}>
-                <span className="session-title">{session.title}</span>
-                <span className="session-meta">
-                  {formatDate(session.updatedAt)}
-                  <i>·</i>
-                  {session.messageCount} сообщ.
-                </span>
-              </Link>
+              {renamingId === session.id ? (
+                <form
+                  className="session-rename"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const title = renameValue.trim();
+                    if (title) onRename(session.id, title);
+                    setRenamingId(null);
+                  }}
+                >
+                  <input
+                    value={renameValue}
+                    onChange={(event) => setRenameValue(event.target.value)}
+                    aria-label="Новое название"
+                    autoFocus
+                    maxLength={100}
+                  />
+                </form>
+              ) : (
+                <Link to={`/chat/${session.id}`} onClick={onClose}>
+                  <span className="session-title">
+                    {session.pinned && <Pin size={11} aria-label="Закреплено" />}
+                    {session.title}
+                  </span>
+                  <span className="session-meta">
+                    {formatDate(session.updatedAt)}
+                    <i>·</i>
+                    {session.messageCount} сообщ.
+                  </span>
+                </Link>
+              )}
               <button
                 className="session-delete"
                 onClick={(event) => {
@@ -101,6 +145,57 @@ export function SessionSidebar({
               >
                 <Trash2 size={13} />
               </button>
+              <div className="session-menu" ref={menuId === session.id ? menuRef : undefined}>
+                <button
+                  className="session-menu-button"
+                  aria-label="Действия с чатом"
+                  aria-expanded={menuId === session.id}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setMenuId((current) => (current === session.id ? null : session.id));
+                  }}
+                >
+                  <MoreHorizontal size={16} />
+                </button>
+                {menuId === session.id && (
+                  <div className="session-menu-pop" role="menu">
+                    <button type="button" role="menuitem" onClick={() => startRename(session)}>
+                      <Pencil size={13} /> Переименовать
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuId(null);
+                        onPin(session.id, !session.pinned);
+                      }}
+                    >
+                      <Pin size={13} /> {session.pinned ? 'Открепить' : 'Закрепить'}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuId(null);
+                        onExport(session.id);
+                      }}
+                    >
+                      <Download size={13} /> Скачать Markdown
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuId(null);
+                        onDelete(session.id);
+                      }}
+                    >
+                      <Trash2 size={13} /> Удалить
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           ))
         )}

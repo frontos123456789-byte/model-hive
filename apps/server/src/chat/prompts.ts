@@ -5,16 +5,20 @@ const BASE_SYSTEM = `Ты — полезный ассистент внутри M
 Отвечай на языке пользователя. Будь точным и конкретным. Если не знаешь — скажи честно.
 Используй markdown, а код оформляй в fenced code blocks с указанием языка.`;
 
-export function buildChatMessages(history: ChatMessage[], stylePrompt: string): LlmMessage[] {
-  const style = stylePrompt.trim();
-  const system = style
-    ? `${BASE_SYSTEM}
-
-Стиль общения, который выбрал пользователь (следуй ему):
-<<<STYLE
-${style.slice(0, 4_000)}
-STYLE>>>`
-    : BASE_SYSTEM;
+export function buildChatMessages(history: ChatMessage[], stylePrompt: string, personaPrompt = ''): LlmMessage[] {
+  const persona = personaPrompt.trim().slice(0, 4_000);
+  const style = stylePrompt.trim().slice(0, 4_000);
+  const extra = [
+    persona
+      ? `Персона, выбранная для этого чата (следуй ей):\n<<<PERSONA\n${persona}\nPERSONA>>>`
+      : '',
+    style
+      ? `Стиль общения, который выбрал пользователь (следуй ему):\n<<<STYLE\n${style}\nSTYLE>>>`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  const system = extra ? `${BASE_SYSTEM}\n\n${extra}` : BASE_SYSTEM;
 
   const usable = history.filter((message) => message.role === 'user' || message.role === 'assistant');
   const selected: LlmMessage[] = [];

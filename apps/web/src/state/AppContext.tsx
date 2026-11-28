@@ -2,10 +2,21 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ApiError, api, post } from '../lib/api';
 import type { AuthConfig, Theme, UserProfile } from '../types';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface Toast {
   id: number;
   message: string;
   tone: 'info' | 'success' | 'warn' | 'error';
+  action?: ToastAction;
+}
+
+interface ToastOptions {
+  action?: ToastAction;
+  duration?: number;
 }
 
 interface AppContextValue {
@@ -13,12 +24,13 @@ interface AppContextValue {
   authConfig: AuthConfig | null;
   loading: boolean;
   theme: Theme;
+  resolvedTheme: 'dark' | 'light';
   setTheme: (theme: Theme) => void;
   setUser: (user: UserProfile | null) => void;
   refreshUser: () => Promise<void>;
   loginDev: () => Promise<void>;
   logout: () => Promise<void>;
-  toast: (message: string, tone?: Toast['tone']) => void;
+  toast: (message: string, tone?: Toast['tone'], options?: ToastOptions) => void;
   toasts: Toast[];
   dismissToast: (id: number) => void;
 }
@@ -27,9 +39,14 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 function initialTheme(): Theme {
   const stored = localStorage.getItem('mh-theme');
-  if (stored === 'light' || stored === 'dark') return stored;
-  // Paper (light) is the default look; ink (dark) stays one click away.
-  return 'light';
+  if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
+  return 'system';
+}
+
+export function resolveTheme(preference: Theme): 'dark' | 'light' {
+  if (preference === 'dark' || preference === 'light') return preference;
+  if (typeof window === 'undefined') return 'dark';
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -37,14 +54,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [theme, setThemeState] = useState<Theme>(initialTheme);
+  const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>(() => resolveTheme(initialTheme()));
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const toast = useCallback((message: string, tone: Toast['tone'] = 'info') => {
+  const toast = useCallback((message: string, tone: Toast['tone'] = 'info', options?: ToastOptions) => {
     const id = Date.now() + Math.random();
-    setToasts((current) => [...current.slice(-3), { id, message, tone }]);
+    setToasts((current) => [...current.slice(-3), { id, message, tone, action: options?.action }]);
     window.setTimeout(() => {
       setToasts((current) => current.filter((item) => item.id !== id));
-    }, 5_000);
+    }, options?.duration ?? 5_000);
   }, []);
 
   const dismissToast = useCallback((id: number) => {
@@ -55,7 +73,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (next: Theme) => {
       setThemeState(next);
       localStorage.setItem('mh-theme', next);
-      document.documentElement.dataset.theme = next;
       if (user) {
         void api('/api/profile', { method: 'PATCH', body: JSON.stringify({ theme: next }) })
           .then((result) => {
@@ -69,23 +86,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    const apply = () => {
+      const next = resolveTheme(theme);
+      setResolvedTheme(next);
+      document.documentElement.dataset.theme = next;
+      document.documentElement.dataset.themePreference = theme;
+    };
+    apply();
+    if (theme !== 'system') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
   }, [theme]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const sync = () => {
+      const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      document.documentElement.style.setProperty('--keyboard-inset', `${Math.round(inset)}px`);
+    };
+    viewport.addEventListener('resize', sync);
+    viewport.addEventListener('scroll', sync);
+    sync();
+    return () => {
+      viewport.removeEventListener('resize', sync);
+      viewport.removeEventListener('scroll', sync);
+    };
+  }, []);
+
+  const applyProfileTheme = useCallback((next: Theme | undefined) => {
+    if (next !== 'dark' && next !== 'light' && next !== 'system') return;
+    setThemeState(next);
+    localStorage.setItem('mh-theme', next);
+  }, []);
 
   const refreshUser = useCallback(async () => {
     try {
       const result = await api<{ user: UserProfile }>('/api/auth/me');
       setUser(result.user);
-      if (result.user.theme) {
-        setThemeState(result.user.theme);
-        localStorage.setItem('mh-theme', result.user.theme);
-        document.documentElement.dataset.theme = result.user.theme;
-      }
+      applyProfileTheme(result.user.theme);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setUser(null);
       else throw error;
     }
-  }, []);
+  }, [applyProfileTheme]);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,11 +153,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const loginDev = useCallback(async () => {
     const result = await post<{ user: UserProfile }>('/api/auth/dev');
     setUser(result.user);
-    if (result.user.theme) {
-      setThemeState(result.user.theme);
-      document.documentElement.dataset.theme = result.user.theme;
-    }
-  }, []);
+    applyProfileTheme(result.user.theme);
+  }, [applyProfileTheme]);
 
   const logout = useCallback(async () => {
     await post('/api/auth/logout');
@@ -125,6 +167,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       authConfig,
       loading,
       theme,
+      resolvedTheme,
       setTheme,
       setUser,
       refreshUser,
@@ -134,7 +177,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toasts,
       dismissToast,
     }),
-    [user, authConfig, loading, theme, setTheme, refreshUser, loginDev, logout, toast, toasts, dismissToast],
+    [user, authConfig, loading, theme, resolvedTheme, setTheme, refreshUser, loginDev, logout, toast, toasts, dismissToast],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

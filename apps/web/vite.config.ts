@@ -17,5 +17,33 @@ export default defineConfig({
     outDir: 'dist',
     // Source maps would publish the full original source code next to the site.
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('monaco-editor') || id.includes('@monaco-editor')) return 'monaco';
+          if (
+            id.includes('highlight.js') ||
+            id.includes('rehype-highlight') ||
+            id.includes('remark-') ||
+            id.includes('react-markdown') ||
+            id.includes('mdast') ||
+            id.includes('micromark') ||
+            id.includes('hast')
+          ) {
+            return 'markdown';
+          }
+          if (
+            id.includes('node_modules/react-dom') ||
+            id.includes('node_modules/react/') ||
+            id.includes('react-router') ||
+            id.includes('node_modules/scheduler')
+          ) {
+            return 'react';
+          }
+          if (id.includes('lucide-react')) return 'icons';
+          return undefined;
+        },
+      },
+    },
   },
 });

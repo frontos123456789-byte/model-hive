@@ -62,6 +62,25 @@ export interface MessageRoute {
   usage?: { inputTokens?: number; outputTokens?: number };
 }
 
+export type ThemePreference = 'dark' | 'light' | 'system';
+
+export interface Persona {
+  id: string;
+  name: string;
+  prompt: string;
+  createdAt: string;
+}
+
+/** How a chat picks a model. "model" uses modelId; the others bias the router. */
+export type ModelPreference = 'auto' | 'fast' | 'smart' | 'code';
+
+export interface ChatRouting {
+  mode: ModelPreference | 'model';
+  modelId: string | null;
+  temperature: number;
+  personaId: string | null;
+}
+
 export interface ChatSession {
   id: string;
   userId: string;
@@ -69,6 +88,10 @@ export interface ChatSession {
   createdAt: string;
   updatedAt: string;
   messages: ChatMessage[];
+  pinned?: boolean;
+  /** Soft-deleted chats stay restorable until this timestamp ages out. */
+  deletedAt?: string | null;
+  routing?: ChatRouting;
 }
 
 export interface ChatSessionSummary {
@@ -78,6 +101,7 @@ export interface ChatSessionSummary {
   updatedAt: string;
   messageCount: number;
   lastSnippet: string;
+  pinned: boolean;
 }
 
 export interface UserProfile {
@@ -86,7 +110,8 @@ export interface UserProfile {
   name: string;
   avatarUrl: string | null;
   stylePrompt: string;
-  theme: 'dark' | 'light';
+  theme: ThemePreference;
+  personas: Persona[];
   mcp: McpBinding[];
   createdAt: string;
   updatedAt: string;

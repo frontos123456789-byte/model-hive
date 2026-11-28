@@ -18,6 +18,17 @@ export function Toasts() {
           <div key={toast.id} className={`toast toast--${toast.tone}`}>
             <Icon size={16} />
             <span>{toast.message}</span>
+            {toast.action && (
+              <button
+                className="toast-action"
+                onClick={() => {
+                  toast.action?.onClick();
+                  dismissToast(toast.id);
+                }}
+              >
+                {toast.action.label}
+              </button>
+            )}
             <button onClick={() => dismissToast(toast.id)} aria-label="Закрыть">
               <X size={14} />
             </button>

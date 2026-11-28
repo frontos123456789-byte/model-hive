@@ -1,16 +1,42 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { JsonStore } from '../lib/jsonStore.js';
-import type { ChatMessage, ChatSession, ChatSessionSummary } from '../types.js';
+import type { ChatMessage, ChatRouting, ChatSession, ChatSessionSummary } from '../types.js';
 
 interface ChatsDocument {
   sessions: ChatSession[];
 }
 
-function titleFrom(text: string): string {
+export function titleFrom(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return 'Новый чат';
   return clean.length > 62 ? `${clean.slice(0, 62)}…` : clean;
+}
+
+const DELETED_TTL_MS = 24 * 60 * 60 * 1000;
+
+function summaryOf(session: ChatSession, snippetSource?: string): ChatSessionSummary {
+  const last = [...session.messages].reverse().find((message) => message.role === 'assistant' || message.role === 'user');
+  const snippet = (snippetSource ?? last?.content ?? '').replace(/\s+/g, ' ').slice(0, 140);
+  return {
+    id: session.id,
+    title: session.title,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    messageCount: session.messages.length,
+    lastSnippet: snippet,
+    pinned: Boolean(session.pinned),
+  };
+}
+
+export function sessionToMarkdown(session: ChatSession): string {
+  const lines = [`# ${session.title}`, ''];
+  for (const message of session.messages) {
+    if (message.role === 'system') continue;
+    const who = message.role === 'user' ? 'Вы' : message.modelLabel || 'ModelHive';
+    lines.push(`## ${who}`, '', message.content || (message.error ? `> ${message.error}` : ''), '');
+  }
+  return lines.join('\n');
 }
 
 export class ChatRepository {
@@ -24,22 +50,38 @@ export class ChatRepository {
     await this.store.init();
   }
 
-  async list(userId: string): Promise<ChatSessionSummary[]> {
+  async list(userId: string, query = ''): Promise<ChatSessionSummary[]> {
+    const term = query.trim().toLowerCase();
+    await this.purgeExpired();
     const document = await this.store.read();
     return document.sessions
-      .filter((session) => session.userId === userId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .filter((session) => session.userId === userId && !session.deletedAt)
+      .filter((session) => {
+        if (!term) return true;
+        if (session.title.toLowerCase().includes(term)) return true;
+        return session.messages.some((message) => message.content.toLowerCase().includes(term));
+      })
+      .sort((a, b) => {
+        const pin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+        if (pin !== 0) return pin;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      })
       .map((session) => {
-        const last = [...session.messages].reverse().find((message) => message.role === 'assistant' || message.role === 'user');
-        return {
-          id: session.id,
-          title: session.title,
-          createdAt: session.createdAt,
-          updatedAt: session.updatedAt,
-          messageCount: session.messages.length,
-          lastSnippet: (last?.content ?? '').replace(/\s+/g, ' ').slice(0, 100),
-        };
+        if (!term) return summaryOf(session);
+        const hit = session.messages.find((message) => message.content.toLowerCase().includes(term));
+        return summaryOf(session, hit?.content);
       });
+  }
+
+  private async purgeExpired(): Promise<void> {
+    const cutoff = Date.now() - DELETED_TTL_MS;
+    await this.store.mutate((document) => {
+      document.sessions = document.sessions.filter((session) => {
+        if (!session.deletedAt) return true;
+        const deleted = Date.parse(session.deletedAt);
+        return Number.isFinite(deleted) && deleted > cutoff;
+      });
+    });
   }
 
   async create(userId: string, title = 'Новый чат'): Promise<ChatSession> {
@@ -58,16 +100,19 @@ export class ChatRepository {
     return session;
   }
 
-  async get(userId: string, sessionId: string): Promise<ChatSession | null> {
+  async get(userId: string, sessionId: string, includeDeleted = false): Promise<ChatSession | null> {
     const document = await this.store.read();
-    return document.sessions.find((session) => session.id === sessionId && session.userId === userId) ?? null;
+    const session = document.sessions.find((entry) => entry.id === sessionId && entry.userId === userId) ?? null;
+    if (!session) return null;
+    if (session.deletedAt && !includeDeleted) return null;
+    return session;
   }
 
   async appendMessage(userId: string, sessionId: string, message: ChatMessage): Promise<ChatSession | null> {
     let result: ChatSession | null = null;
     await this.store.mutate((document) => {
       const session = document.sessions.find((entry) => entry.id === sessionId && entry.userId === userId);
-      if (!session) return;
+      if (!session || session.deletedAt) return;
       session.messages.push(message);
       if (session.messages.length === 1) session.title = titleFrom(message.content);
       session.updatedAt = new Date().toISOString();
@@ -93,25 +138,63 @@ export class ChatRepository {
   }
 
   async rename(userId: string, sessionId: string, title: string): Promise<boolean> {
+    return this.patch(userId, sessionId, { title });
+  }
+
+  async patch(
+    userId: string,
+    sessionId: string,
+    patch: { title?: string; pinned?: boolean; routing?: ChatRouting },
+  ): Promise<boolean> {
     let changed = false;
     await this.store.mutate((document) => {
       const session = document.sessions.find((entry) => entry.id === sessionId && entry.userId === userId);
-      if (!session) return;
-      session.title = title.slice(0, 100);
+      if (!session || session.deletedAt) return;
+      if (patch.title !== undefined) session.title = patch.title.slice(0, 100);
+      if (patch.pinned !== undefined) session.pinned = patch.pinned;
+      if (patch.routing !== undefined) session.routing = patch.routing;
       session.updatedAt = new Date().toISOString();
       changed = true;
     });
     return changed;
   }
 
+  async replaceMessages(userId: string, sessionId: string, messages: ChatMessage[], title?: string): Promise<ChatSession | null> {
+    let result: ChatSession | null = null;
+    await this.store.mutate((document) => {
+      const session = document.sessions.find((entry) => entry.id === sessionId && entry.userId === userId);
+      if (!session || session.deletedAt) return;
+      session.messages = messages;
+      if (title) session.title = title.slice(0, 100);
+      session.updatedAt = new Date().toISOString();
+      result = session;
+    });
+    return result;
+  }
+
+  /** Hide the chat so it can be restored, instead of erasing it immediately. */
   async delete(userId: string, sessionId: string): Promise<boolean> {
     let removed = false;
     await this.store.mutate((document) => {
-      const before = document.sessions.length;
-      document.sessions = document.sessions.filter((session) => !(session.id === sessionId && session.userId === userId));
-      removed = document.sessions.length < before;
+      const session = document.sessions.find((entry) => entry.id === sessionId && entry.userId === userId);
+      if (!session || session.deletedAt) return;
+      session.deletedAt = new Date().toISOString();
+      session.updatedAt = session.deletedAt;
+      removed = true;
     });
     return removed;
+  }
+
+  async restore(userId: string, sessionId: string): Promise<boolean> {
+    let restored = false;
+    await this.store.mutate((document) => {
+      const session = document.sessions.find((entry) => entry.id === sessionId && entry.userId === userId);
+      if (!session || !session.deletedAt) return;
+      session.deletedAt = null;
+      session.updatedAt = new Date().toISOString();
+      restored = true;
+    });
+    return restored;
   }
 }
 
