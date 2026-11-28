@@ -48,7 +48,68 @@
 
 .plan-card li small {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--faint);
   font-size: 12px;
+}
+
+.plan-card li small i,
+.activity-card header i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.activity-card header strong {
+  color: var(--text-soft);
+  font-weight: 550;
+}
+
+.worker-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.worker-preview--open {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+.open-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.open-chips button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.open-chips button:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 
 .activity-card section {
@@ -81,26 +142,6 @@
   font-size: 13px;
 }
 
-.steer-row,
-.panel-openers {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.steer-row input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  padding: 0 10px;
-}
-
-.steer-row button,
-.panel-openers button,
 .side-panel header button {
   height: 36px;
   padding: 0 12px;
@@ -110,11 +151,10 @@
   color: var(--text);
 }
 
-.side-panel header button.active,
-.steer-row button {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: transparent;
+.side-panel header button.active {
+  background: var(--panel-2);
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 
 .side-panel {
@@ -720,7 +760,7 @@
 .message-feed {
   width: min(860px, calc(100% - 46px));
   margin: 0 auto;
-  padding: 30px 0 24px;
+  padding: 30px 0 88px;
   display: flex;
   flex-direction: column;
   gap: 27px;
@@ -1054,8 +1094,8 @@
   left: 0;
   right: 0;
   bottom: 0;
-  top: -34px;
-  background: linear-gradient(180deg, transparent, var(--bg) 55%);
+  top: -16px;
+  background: linear-gradient(180deg, transparent, var(--bg) 70%);
   pointer-events: none;
   z-index: -1;
 }
@@ -1653,7 +1693,7 @@
   right: auto;
   width: min(320px, 80vw);
   padding: 10px;
-  max-height: min(420px, 70dvh);
+  max-height: min(560px, 70dvh);
   overflow: auto;
 }
 

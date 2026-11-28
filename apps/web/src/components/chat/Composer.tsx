@@ -21,6 +21,7 @@ export function Composer({
   value,
   onChange,
   onSend,
+  onSteer,
   onStop,
   busy,
   placeholder,
@@ -34,6 +35,7 @@ export function Composer({
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
+  onSteer?: () => void;
   onStop: () => void;
   busy: boolean;
   placeholder: string;
@@ -211,10 +213,11 @@ export function Composer({
           }
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            send();
+            if (busy) onSteer?.();
+            else send();
           }
         }}
-        placeholder={placeholder}
+        placeholder={busy ? 'Уточнить по ходу…' : placeholder}
         rows={1}
         aria-label="Сообщение"
       />

@@ -25,7 +25,7 @@ export function ModelBadge({
 }) {
   return (
     <span className={`model-badge ${compact ? 'model-badge--compact' : ''}`}>
-      <span className="model-badge-dot" style={{ background: color, boxShadow: `0 0 10px ${color}66` }} />
+      <span className="model-badge-dot" style={{ background: color }} />
       <span className="model-badge-label">{label}</span>
       {demo && <span className="model-badge-demo">демо</span>}
       {task && <span className="model-badge-task">{TASK_LABELS[task]}</span>}

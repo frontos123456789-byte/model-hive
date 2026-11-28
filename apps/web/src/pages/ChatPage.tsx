@@ -193,9 +193,9 @@ export function ChatPage() {
   useEffect(() => {
     const area = scrollRef.current;
     if (!area || !nearBottom.current) return;
-    if (!stream?.content && !pendingUser && !session?.messages.length) return;
+    if (!stream && !pendingUser && !session?.messages.length) return;
     area.scrollTo({ top: area.scrollHeight, behavior: 'smooth' });
-  }, [stream?.content, session?.messages.length, pendingUser]);
+  }, [stream?.content, stream?.plan.length, stream?.workers.length, stream?.steps.length, stream?.sources.length, session?.messages.length, pendingUser]);
 
   useEffect(() => {
     return () => abortRef.current?.abort();
@@ -710,47 +710,37 @@ export function ChatPage() {
                   onEdit={!busy && message.role === 'user' ? (content) => void editMessage(message.id, content) : undefined}
                   onRegenerate={!busy && message.id === lastAssistantId ? () => void regenerate() : undefined}
                   onRetry={!busy && message.id === lastAssistantId ? () => void regenerate() : undefined}
+                  onOpenSources={() => setPanel('sources')}
+                  onOpenArtifact={() => setPanel('artifact')}
                 />
               ))}
               {pendingUser && <MessageItem message={pendingUser} models={models} />}
-              {stream && <StreamingMessage stream={stream} models={models} />}
+              {stream && (
+                <StreamingMessage
+                  stream={stream}
+                  models={models}
+                  onOpenSources={() => setPanel('sources')}
+                  onOpenArtifact={() => setPanel('artifact')}
+                />
+              )}
             </div>
           )}
         </div>
 
         <div className="composer-area">
-          {busy && (
-            <form
-              className="steer-row"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const instruction = steer.trim();
-                const sessionId = sessionRef.current?.id;
-                if (!instruction || !sessionId) return;
-                setSteer('');
-                void steerChat(sessionId, instruction).catch((error: unknown) => {
-                  toast(error instanceof Error ? error.message : 'Не удалось отправить уточнение', 'error');
-                });
-              }}
-            >
-              <input value={steer} onChange={(event) => setSteer(event.target.value)} placeholder="Уточнить по ходу" aria-label="Уточнить по ходу" />
-              <button type="submit" disabled={!steer.trim()}>Направить</button>
-            </form>
-          )}
-          {(stream?.sources.length || stream?.artifacts.length || lastAssistant?.agent?.sources?.length || lastAssistant?.orchestra?.artifacts?.length) ? (
-            <div className="panel-openers">
-              {(stream?.artifacts.length || lastAssistant?.orchestra?.artifacts?.length) ? (
-                <button type="button" onClick={() => setPanel('artifact')}>Материал</button>
-              ) : null}
-              {(stream?.sources.length || lastAssistant?.agent?.sources?.length) ? (
-                <button type="button" onClick={() => setPanel('sources')}>Источники</button>
-              ) : null}
-            </div>
-          ) : null}
           <Composer
-            value={draft}
-            onChange={setDraft}
+            value={busy ? steer : draft}
+            onChange={busy ? setSteer : setDraft}
             onSend={() => void send()}
+            onSteer={() => {
+              const instruction = steer.trim();
+              const sessionId = sessionRef.current?.id;
+              if (!instruction || !sessionId) return;
+              setSteer('');
+              void steerChat(sessionId, instruction).catch((error: unknown) => {
+                toast(error instanceof Error ? error.message : 'Не удалось отправить уточнение', 'error');
+              });
+            }}
             onStop={stop}
             busy={busy}
             placeholder="Сообщение"

@@ -2,6 +2,30 @@ import { useState } from 'react';
 import type { AgentSource, ArtifactView, PlanStepView, WorkerView } from '../../types';
 import { safeHref } from '../../lib/safeHref';
 
+export function plainPreview(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/(^|\s)>\s?/g, '$1')
+    .replace(/[*_~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function PreviewText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const plain = plainPreview(text);
+  if (!plain) return null;
+  return (
+    <button type="button" className={`worker-preview ${open ? 'worker-preview--open' : ''}`} onClick={() => setOpen((value) => !value)}>
+      {plain}
+    </button>
+  );
+}
+
 function mark(status: string): string {
   if (status === 'done') return '✓';
   if (status === 'active') return '…';
@@ -21,7 +45,12 @@ export function PlanList({ steps, reason, open }: { steps: PlanStepView[]; reaso
           <li key={step.id} data-status={step.status}>
             <span>{mark(step.status)}</span>
             <strong>{step.title}</strong>
-            {step.modelLabel && <small style={{ color: step.modelColor }}>{step.modelLabel}</small>}
+            {step.modelLabel && (
+              <small>
+                <i style={{ background: step.modelColor || 'var(--faint)' }} />
+                {step.modelLabel}
+              </small>
+            )}
           </li>
         ))}
       </ol>
@@ -44,7 +73,7 @@ export function ActivityTimeline({ workers, open }: { workers: WorkerView[]; ope
           {worker.tools.map((tool) => (
             <p key={tool.id}>{tool.summary}{tool.href && safeHref(tool.href) ? ` · ${tool.href}` : ''}</p>
           ))}
-          {worker.preview && <p className="muted">{worker.preview}</p>}
+          <PreviewText text={worker.preview} />
         </section>
       ))}
     </details>
@@ -57,6 +86,34 @@ function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+export function OpenChips({
+  sourceCount,
+  hasArtifact,
+  onSources,
+  onArtifact,
+}: {
+  sourceCount: number;
+  hasArtifact: boolean;
+  onSources: () => void;
+  onArtifact: () => void;
+}) {
+  if (sourceCount === 0 && !hasArtifact) return null;
+  return (
+    <div className="open-chips">
+      {sourceCount > 0 && (
+        <button type="button" onClick={onSources}>
+          Источники · {sourceCount}
+        </button>
+      )}
+      {hasArtifact && (
+        <button type="button" onClick={onArtifact}>
+          Материал
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function SourceList({ sources }: { sources: AgentSource[] }) {
