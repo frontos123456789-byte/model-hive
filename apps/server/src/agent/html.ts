@@ -54,3 +54,19 @@ export function parseDuckDuckGoHtml(html: string, limit = 5): SearchHit[] {
   });
   return hits;
 }
+
+/** Lite HTML uses `a.result-link` instead of `.result`. */
+export function parseDuckDuckGoLite(html: string, limit = 5): SearchHit[] {
+  const $ = load(html);
+  const hits: SearchHit[] = [];
+  $('a.result-link').each((_, element) => {
+    if (hits.length >= limit) return;
+    const link = $(element);
+    const title = link.text().replace(/\s+/g, ' ').trim();
+    const url = decodeDuckLink(link.attr('href') ?? '');
+    if (!title || !url.startsWith('http')) return;
+    const snippet = link.parent().nextAll().find('.result-snippet').first().text().replace(/\s+/g, ' ').trim();
+    hits.push({ title: title.slice(0, 180), url, snippet: snippet.slice(0, 400) });
+  });
+  return hits;
+}

@@ -13,6 +13,8 @@ import { RateLimiter, takeRateLimit } from '../http/rateLimit.js';
 import { buildChatMessages } from './prompts.js';
 import { runAgentLoop } from '../agent/loop.js';
 import { toolsFor } from '../agent/registry.js';
+import { runOrchestrator } from '../orchestrator/run.js';
+import { MODEL_CATALOG } from '../models/catalog.js';
 import type { NoteRepository } from '../agent/notes.js';
 import { normalizeAgent } from '../agent/prefs.js';
 
@@ -80,7 +82,7 @@ export function registerChatRoutes(
   const { profiles, chats, router, notes, toolLimiter } = deps;
   // Running generations by session. Proxies (e.g. the Vercel rewrite) do not
   // always forward a client disconnect upstream, so "stop" must be explicit.
-  const active = new Map<string, { userId: string; controller: AbortController }>();
+  const active = new Map<string, { userId: string; controller: AbortController; steer: { text: string } }>();
   // Every message costs provider quota, so each user gets a budget per minute.
   const messageLimiter = new RateLimiter(config.rateLimits.chatPerMinute, 60_000);
   app.addHook('onClose', async () => messageLimiter.stop());
@@ -112,6 +114,7 @@ export function registerChatRoutes(
     let routeUsage: MessageRoute['usage'];
     let currentModel: ReturnType<typeof publicModel> | null = null;
     const agentTrace: AgentTrace = { steps: [], sources: [] };
+    const orchestraTrace: NonNullable<ChatMessage['orchestra']> = { reason: '', steps: [] };
 
     const currentRoute = (): MessageRoute | null =>
       routeModelId
@@ -129,7 +132,8 @@ export function registerChatRoutes(
     };
     reply.raw.on('close', onClose);
     active.get(sessionId)?.controller.abort();
-    active.set(sessionId, { userId: user.id, controller });
+    const steer = { text: '' };
+    active.set(sessionId, { userId: user.id, controller, steer });
 
     const userMessage = [...history].reverse().find((message) => message.role === 'user') ?? null;
     sse.send('meta', {
@@ -139,8 +143,29 @@ export function registerChatRoutes(
     });
 
     const prefs = normalizeAgent(user.agent);
-    const useAgent = Boolean(routing.agent);
-    const events = useAgent
+    const useOrchestra = !routing.modelId && (routing.mode === 'auto' || routing.mode === undefined);
+    const useAgent = Boolean(routing.agent) && !useOrchestra;
+    const orchestra = useOrchestra
+      ? runOrchestrator({
+          router,
+          catalog: MODEL_CATALOG,
+          question: userMessage?.content ?? '',
+          messages: buildChatMessages(history, user.stylePrompt, persona),
+          tools: toolsFor('chat', prefs.tools),
+          context: { userId: user.id, signal: controller.signal, notes, limiter: toolLimiter },
+          signal: controller.signal,
+          temperature: routing.temperature,
+          maxSteps: prefs.maxSteps,
+          readSteer: () => {
+            const note = steer.text.trim();
+            steer.text = '';
+            return note;
+          },
+        })
+      : null;
+    const events = orchestra
+      ? orchestra
+      : useAgent
       ? runAgentLoop({
           router,
           messages: buildChatMessages(history, user.stylePrompt, persona, true),
@@ -195,6 +220,32 @@ export function registerChatRoutes(
         } else if (event.type === 'reset') {
           content = '';
           sse.send('reset', {});
+        } else if (event.type === 'plan' || event.type === 'plan_update') {
+          orchestraTrace.reason = event.reason;
+          orchestraTrace.steps = event.steps.map((step) => ({
+            id: step.id,
+            title: step.title,
+            kind: step.kind,
+            status: step.status,
+            modelLabel: step.modelLabel,
+            modelColor: step.modelColor,
+          }));
+          sse.send(event.type === 'plan' ? 'plan' : 'plan_update', { reason: event.reason, steps: orchestraTrace.steps });
+        } else if (event.type === 'worker_start') {
+          sse.send('worker', { phase: 'start', stepId: event.stepId, title: event.title, model: publicModel(event.model) });
+        } else if (event.type === 'worker_delta') {
+          sse.send('worker', { phase: 'delta', stepId: event.stepId, content: event.content });
+        } else if (event.type === 'worker_done') {
+          sse.send('worker', { phase: 'end', stepId: event.stepId, ok: event.ok, preview: event.preview });
+        } else if (event.type === 'critic') {
+          orchestraTrace.critic = { ok: event.ok, summary: event.summary, modelLabel: event.modelLabel };
+          sse.send('critic', orchestraTrace.critic);
+        } else if (event.type === 'artifact') {
+          orchestraTrace.artifacts = [...(orchestraTrace.artifacts ?? []), event.artifact];
+          sse.send('artifact', event.artifact);
+        } else if (event.type === 'source') {
+          if (!agentTrace.sources.some((item) => item.url === event.source.url)) agentTrace.sources.push(event.source);
+          sse.send('source', event.source);
         } else if (event.type === 'tool_start') {
           sse.send('tool', { phase: 'start', id: event.id, name: event.name, summary: event.summary, href: event.href });
         } else if (event.type === 'tool_end') {
@@ -209,6 +260,29 @@ export function registerChatRoutes(
             routeModelId = event.modelId;
             routeSwitches = event.switches;
             routeUsage = event.usage;
+          } else if ('artifacts' in event) {
+            if (event.model) {
+              currentModel = publicModel(event.model);
+              routeModelId = event.model.id;
+            }
+            routeUsage = event.usage;
+            orchestraTrace.steps = event.steps.map((step) => ({
+              id: step.id,
+              title: step.title,
+              kind: step.kind,
+              status: step.status,
+              modelLabel: step.modelLabel,
+              modelColor: step.modelColor,
+            }));
+            if (event.artifacts.length > 0) orchestraTrace.artifacts = event.artifacts;
+            for (const source of event.sources) {
+              if (!agentTrace.sources.some((item) => item.url === source.url)) agentTrace.sources.push(source);
+            }
+            if (event.text && event.text !== content) {
+              const extra = event.text.startsWith(content) ? event.text.slice(content.length) : '';
+              if (extra) sse.send('delta', { content: extra });
+              content = event.text;
+            }
           } else {
             if (event.model) {
               currentModel = publicModel(event.model);
@@ -236,6 +310,7 @@ export function registerChatRoutes(
         modelLabel: currentModel?.label,
         route: currentRoute() ?? undefined,
         agent: trace,
+        orchestra: orchestraTrace.steps.length > 0 ? orchestraTrace : undefined,
       };
       await chats.appendMessage(user.id, sessionId, assistant);
       finished = true;
@@ -295,6 +370,18 @@ export function registerChatRoutes(
     if (!running || running.userId !== user.id) return { stopped: false };
     running.controller.abort();
     return { stopped: true };
+  });
+
+  app.post('/api/chat/sessions/:id/steer', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const { id } = request.params as { id: string };
+    const parsed = z.object({ instruction: z.string().min(1).max(2_000) }).safeParse(request.body ?? {});
+    if (!parsed.success) return sendError(reply, 400, 'Нужна короткая поправка', 'VALIDATION');
+    const running = active.get(id);
+    if (!running || running.userId !== user.id) return { steered: false };
+    running.steer.text = parsed.data.instruction.trim();
+    return { steered: true };
   });
 
   app.get('/api/chat/sessions', async (request, reply) => {

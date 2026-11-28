@@ -534,7 +534,13 @@
   font-weight: 500;
 }
 
-.model-badge-dot,
+.model-badge-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  box-shadow: none;
+}
+
 .model-badge-task,
 .model-badge-fallback {
   display: none;

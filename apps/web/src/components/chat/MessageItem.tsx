@@ -1,9 +1,10 @@
 import { AlertTriangle, Check, Copy, OctagonAlert, Pencil, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
-import type { AgentSource, AgentStepView, ChatMessage, ChatStreamState, ModelPublic } from '../../types';
+import type { AgentStepView, ChatMessage, ChatStreamState, ModelPublic } from '../../types';
 import { ModelBadge } from '../ModelBadge';
 import { Markdown } from '../Markdown';
 import { safeHref } from '../../lib/safeHref';
+import { ActivityTimeline, OpenChips, PlanList, plainPreview } from './OrchestraView';
 
 function copyText(text: string) {
   void navigator.clipboard.writeText(text).catch(() => undefined);
@@ -24,7 +25,7 @@ function ToolSteps({ steps }: { steps: AgentStepView[] }) {
           return (
             <p key={step.id}>
               {step.summary}
-              {step.preview ? ` — ${step.preview}` : ''}
+              {step.preview ? ` — ${plainPreview(step.preview)}` : ''}
               {href && (
                 <>
                   {' '}
@@ -41,36 +42,22 @@ function ToolSteps({ steps }: { steps: AgentStepView[] }) {
   );
 }
 
-function Sources({ sources }: { sources: AgentSource[] }) {
-  const links = sources.flatMap((source) => {
-    const href = safeHref(source.url);
-    return href ? [{ ...source, href }] : [];
-  });
-  if (links.length === 0) return null;
-  return (
-    <div className="message-sources">
-      <span>Источники</span>
-      {links.map((source) => (
-        <a key={source.href} href={source.href} target="_blank" rel="noreferrer">
-          {source.title || source.href.replace(/^https?:\/\//, '')}
-        </a>
-      ))}
-    </div>
-  );
-}
-
 export function MessageItem({
   message,
   models,
   onEdit,
   onRegenerate,
   onRetry,
+  onOpenSources,
+  onOpenArtifact,
 }: {
   message: ChatMessage;
   models: ModelPublic[];
   onEdit?: (content: string) => void;
   onRegenerate?: () => void;
   onRetry?: () => void;
+  onOpenSources?: () => void;
+  onOpenArtifact?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -116,7 +103,7 @@ export function MessageItem({
   const model = models.find((entry) => entry.id === message.modelId);
   return (
     <article className="message message--assistant">
-      <div className="assistant-avatar" style={{ color: model?.color ?? 'var(--accent)', borderColor: `${model?.color ?? '#c0482a'}44` }}>
+      <div className="assistant-avatar">
         <HiveGlyph />
       </div>
       <div className="assistant-body">
@@ -166,20 +153,36 @@ export function MessageItem({
             <span>{message.error}</span>
           </div>
         )}
+        {message.orchestra && <PlanList steps={message.orchestra.steps} reason={message.orchestra.reason} />}
         {message.agent && <ToolSteps steps={message.agent.steps} />}
         {message.content ? <Markdown content={message.content} /> : !message.error && <p className="muted">Пустой ответ.</p>}
-        {message.agent && <Sources sources={message.agent.sources} />}
+        <OpenChips
+          sourceCount={message.agent?.sources.length ?? 0}
+          hasArtifact={Boolean(message.orchestra?.artifacts?.length)}
+          onSources={() => onOpenSources?.()}
+          onArtifact={() => onOpenArtifact?.()}
+        />
         {message.stopped && message.content && <p className="message-stopped-note">Генерация остановлена — сохранён фрагмент.</p>}
       </div>
     </article>
   );
 }
 
-export function StreamingMessage({ stream, models }: { stream: ChatStreamState; models: ModelPublic[] }) {
+export function StreamingMessage({
+  stream,
+  models,
+  onOpenSources,
+  onOpenArtifact,
+}: {
+  stream: ChatStreamState;
+  models: ModelPublic[];
+  onOpenSources?: () => void;
+  onOpenArtifact?: () => void;
+}) {
   const model = stream.model ? models.find((entry) => entry.id === stream.model?.id) : undefined;
   return (
     <article className="message message--assistant message--streaming">
-      <div className="assistant-avatar assistant-avatar--live" style={{ color: model?.color ?? stream.model?.color ?? 'var(--accent)' }}>
+      <div className="assistant-avatar assistant-avatar--live">
         <HiveGlyph />
         <span className="avatar-pulse" />
       </div>
@@ -212,6 +215,8 @@ export function StreamingMessage({ stream, models }: { stream: ChatStreamState; 
           </div>
         )}
 
+        <PlanList steps={stream.plan} reason={stream.planReason} open={!stream.done} />
+        <ActivityTimeline workers={stream.workers} open={!stream.done} />
         <ToolSteps steps={stream.steps} />
         {stream.content ? (
           <>
@@ -225,7 +230,12 @@ export function StreamingMessage({ stream, models }: { stream: ChatStreamState; 
             <small>{stream.confidence ? `уверенность ${Math.round(stream.confidence * 100)}%` : 'классификация < 5 мс'}</small>
           </div>
         ) : null}
-        <Sources sources={stream.sources} />
+        <OpenChips
+          sourceCount={stream.sources.length}
+          hasArtifact={stream.artifacts.length > 0}
+          onSources={() => onOpenSources?.()}
+          onArtifact={() => onOpenArtifact?.()}
+        />
 
         {stream.error && (
           <div className="message-error">

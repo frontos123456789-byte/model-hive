@@ -42,6 +42,7 @@ export interface ModelPublic extends ModelDefinition {
   cooldownUntil: string | null;
   lastError: string | null;
   lastUsedAt: string | null;
+  stats?: { successes: number; failures: number; latencyEmaMs: number | null };
 }
 
 export interface AgentSource {
@@ -74,6 +75,12 @@ export interface ChatMessage {
   error?: string;
   route?: MessageRoute;
   agent?: AgentTrace;
+  orchestra?: {
+    reason: string;
+    steps: Array<{ id: string; title: string; kind: string; status: string; modelLabel?: string; modelColor?: string }>;
+    critic?: { ok: boolean; summary: string; modelLabel: string };
+    artifacts?: Array<{ id: string; title: string; language: string; content: string }>;
+  };
 }
 
 export interface MessageRoute {
