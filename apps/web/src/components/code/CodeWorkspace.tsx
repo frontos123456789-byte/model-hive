@@ -31,6 +31,28 @@ import { CompareModal } from './CompareModal';
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
+const STATUS_RU: Record<string, string> = {
+  planning: 'план',
+  generating: 'сборка',
+  validating: 'проверка',
+  reviewing: 'ревью',
+  repairing: 'доработка',
+  done: 'готово',
+  failed: 'ошибка',
+  cancelled: 'отменено',
+  queued: 'в очереди',
+  code: 'код',
+  chat: 'чат',
+  reasoning: 'рассуждение',
+  long_context: 'длинный контекст',
+  translation: 'перевод',
+};
+
+export function statusLabel(status: string | undefined): string {
+  if (!status) return '';
+  return STATUS_RU[status] ?? status;
+}
+
 function runningStatus(status: string | undefined): boolean {
   return ['planning', 'generating', 'validating', 'reviewing', 'repairing'].includes(status ?? '');
 }
@@ -239,7 +261,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
   if (!project) {
     return (
       <div className="workspace-error">
-        <p className="eyebrow">WORKSPACE</p>
+        <p className="eyebrow">Рабочая область</p>
         <h1>Проект не найден</h1>
         <p>{error ?? 'Возможно, он был удалён или принадлежит другому профилю.'}</p>
         <Link className="btn btn--accent" to="/code"><ArrowLeft size={14} /> К списку проектов</Link>
@@ -284,14 +306,14 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           <ArrowLeft size={17} />
         </Link>
         <div className="workspace-title">
-          <span className="page-kicker"><span className={`status-dot status-dot--${project.status}`} /> CODE ARENA / {project.task}</span>
+          <span className="page-kicker"><span className={`status-dot status-dot--${project.status}`} /> Арена · {statusLabel(project.task)}</span>
           <h1>{project.title}</h1>
         </div>
         <div className="workspace-status">
           <span className={`build-status build-status--${project.status}`}>
             {runningStatus(project.status) && <span className="mini-spinner" />}
             {project.status === 'done' ? <Check size={12} /> : project.status === 'failed' ? <AlertTriangle size={12} /> : <CircleDot size={11} />}
-            {project.status}
+            {statusLabel(project.status)}
           </span>
           <div className="team-chips">
             {project.branches.map((branch) => (
@@ -322,7 +344,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           ) : (
             <>
               <a className="btn btn--ghost btn--small" href={`/api/code/projects/${project.id}/archive`}>
-                <Download size={14} /> ZIP
+                <Download size={14} /> Архив
               </a>
               <Link to="/code" className="btn btn--accent btn--small">
                 <ChevronRight size={14} /> Новая арена
@@ -338,7 +360,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           <span>{project.phase}</span>
         </div>
         <div className="context-stats">
-          <span>{project.totalOutputTokens.toLocaleString('ru-RU')} output tok</span>
+          <span>{project.totalOutputTokens.toLocaleString('ru-RU')} выходных ток.</span>
           <span>{project.branches.length} ветки</span>
           <span>classifier {(project.classificationConfidence * 100).toFixed(0)}%</span>
           {selectedBranch && <span className="context-selected"><Trophy size={11} /> {selectedBranch.modelLabel}</span>}
@@ -409,7 +431,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           <div className="workbench-body">
             <aside className="file-tree">
               <div className="file-tree-head">
-                <span>{liveMode ? 'LIVE FILES' : 'FILES'}</span>
+                <span>{liveMode ? 'Живые файлы' : 'Файлы'}</span>
                 <small>{liveMode ? liveFiles.length : activeBranch?.files.length ?? 0}</small>
               </div>
               {liveMode ? (
@@ -460,7 +482,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
             <div className="editor-column">
               {writers.length > 0 && (
                 <div className="writer-rail">
-                  <span className="writer-rail-label">LIVE</span>
+                  <span className="writer-rail-label">Живой</span>
                   {writers.map((writer) => (
                     <span key={writer.id} className="writer-rail-item" style={{ color: writer.color }}>
                       <svg width="10" height="12" viewBox="0 0 11 13" aria-hidden="true">
@@ -501,7 +523,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
               {waitingForTokens && activeBranch && (
                 <div className="editor-writing-overlay">
                   <div className="terminal-window">
-                    <div className="terminal-bar"><span /><span /><span /><b>{activeBranch.modelLabel} · live</b></div>
+                    <div className="terminal-bar"><span /><span /><span /><b>{activeBranch.modelLabel} · живой</b></div>
                     <div className="terminal-body">
                       <p><em>›</em><span>{activeBranch.detail || 'получила задачу'}</span></p>
                       <p><em>›</em><span>токенов: {activeBranch.tokens}</span></p>
@@ -528,7 +550,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
               <span>{activeBranch.kind === 'static' ? 'static bundle' : 'node server'}</span>
               <span>entry: {activeBranch.entry}</span>
               <span>{activeBranch.files.length} files</span>
-              <span>saved as UTF-8</span>
+              <span>сохранено в UTF-8</span>
             </div>
           )}
         </section>

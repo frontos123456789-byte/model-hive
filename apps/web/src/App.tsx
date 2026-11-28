@@ -30,7 +30,7 @@ function AppRoutes() {
         <Route
           path="/code"
           element={
-            <Suspense fallback={<Splash label="Открываем Code Mode" />}>
+            <Suspense fallback={<Splash label="Открываем режим кода" />}>
               <CodePage />
             </Suspense>
           }
@@ -38,7 +38,7 @@ function AppRoutes() {
         <Route
           path="/code/:id"
           element={
-            <Suspense fallback={<Splash label="Открываем Code Mode" />}>
+            <Suspense fallback={<Splash label="Открываем режим кода" />}>
               <CodePage />
             </Suspense>
           }

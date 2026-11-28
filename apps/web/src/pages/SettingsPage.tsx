@@ -206,7 +206,7 @@ export function SettingsPage() {
     <div className="settings-page">
       <header className="settings-top">
         <div>
-          <span className="page-kicker"><Sparkles size={12} /> SETTINGS</span>
+          <span className="page-kicker"><Sparkles size={12} /> Настройки</span>
           <h1>Настройки улья</h1>
         </div>
         <div className="settings-top-user">
@@ -217,7 +217,7 @@ export function SettingsPage() {
 
       <div className="settings-layout">
         <aside className="settings-index">
-          <span className="eyebrow">INDEX</span>
+          <span className="eyebrow">Разделы</span>
           {[
             ['profile', 'Профиль'],
             ['style', 'Стиль общения'],
@@ -241,7 +241,7 @@ export function SettingsPage() {
           <section id="profile" className="settings-card profile-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><CircleUserRound size={13} /> PROFILE</span>
+                <span className="section-label"><CircleUserRound size={13} /> Профиль</span>
                 <h2>Ваш профиль</h2>
               </div>
             </div>
@@ -265,7 +265,7 @@ export function SettingsPage() {
           <section id="style" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><Wrench size={13} /> PERSONALITY</span>
+                <span className="section-label"><Wrench size={13} /> Характер</span>
                 <h2>Стиль общения</h2>
                 <p>Этот текст добавляется в системный промпт каждого запроса.</p>
               </div>
@@ -286,7 +286,7 @@ export function SettingsPage() {
               ))}
             </div>
             <div className="settings-actions">
-              <span className="settings-hint">Подставляется в system prompt, хранится в профиле.</span>
+              <span className="settings-hint">Подставляется в системный промпт и хранится в профиле.</span>
               <button className="btn btn--accent btn--small" onClick={() => void savePrompt()} disabled={savingPrompt}>
                 {savingPrompt ? <Loader2 size={13} className="spin" /> : promptSaved ? <Check size={13} /> : <Save size={13} />}
                 {promptSaved ? 'Сохранено' : 'Сохранить стиль'}
@@ -297,7 +297,7 @@ export function SettingsPage() {
           <section id="personas" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><Sparkles size={13} /> PERSONAS</span>
+                <span className="section-label"><Sparkles size={13} /> Персоны</span>
                 <h2>Персоны</h2>
                 <p>Сохранённые системные промпты. В чате их можно выбрать командой / или в меню.</p>
               </div>
@@ -334,7 +334,7 @@ export function SettingsPage() {
           <section id="agent" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><Wrench size={13} /> AGENT</span>
+                <span className="section-label"><Wrench size={13} /> Агент</span>
                 <h2>Агент</h2>
                 <p>Какие инструменты модель может вызывать сама, и сколько шагов ей можно сделать.</p>
               </div>
@@ -395,7 +395,7 @@ export function SettingsPage() {
           <section id="appearance" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><Sun size={13} /> INTERFACE</span>
+                <span className="section-label"><Sun size={13} /> Оформление</span>
                 <h2>Оформление</h2>
                 <p>Тема хранится в профиле и применяется через CSS-переменные.</p>
               </div>
@@ -403,11 +403,11 @@ export function SettingsPage() {
             <div className="theme-grid">
               <button className={`theme-card ${theme === 'dark' ? 'active' : ''}`} onClick={() => setTheme('dark')}>
                 <span className="theme-preview theme-preview--dark"><i /><i /><i /></span>
-                <span><Moon size={14} /> Dark <small>default</small></span>
+                <span><Moon size={14} /> Тёмная</span>
               </button>
               <button className={`theme-card ${theme === 'light' ? 'active' : ''}`} onClick={() => setTheme('light')}>
                 <span className="theme-preview theme-preview--light"><i /><i /><i /></span>
-                <span><Sun size={14} /> Светлая <small>бумага</small></span>
+                <span><Sun size={14} /> Светлая</span>
               </button>
               <button className={`theme-card ${theme === 'system' ? 'active' : ''}`} onClick={() => setTheme('system')}>
                 <span className="theme-preview theme-preview--light"><i /><i /><i /></span>
@@ -419,7 +419,7 @@ export function SettingsPage() {
           <section id="models" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><Cpu size={13} /> ROUTER</span>
+                <span className="section-label"><Cpu size={13} /> Пул</span>
                 <h2>Модельный пул</h2>
                 <p>Счётчики и окна сброса обновляются роутером до каждого запроса.</p>
               </div>
@@ -432,7 +432,7 @@ export function SettingsPage() {
                 return (
                   <span key={id} className={`provider-chip ${stats ? 'provider-chip--on' : ''}`}>
                     <i /> {label}
-                    <small>{stats ? `${stats.ready}/${stats.total}` : 'no key'}</small>
+                    <small>{stats ? `${stats.ready}/${stats.total}` : 'нет ключа'}</small>
                   </span>
                 );
               })}
@@ -456,7 +456,7 @@ export function SettingsPage() {
                   <div className="model-row" key={model.id}>
                     <span className="model-name-cell">
                       <i style={{ background: model.color }} />
-                      <span>{model.label}{model.demo && <em>demo</em>}</span>
+                      <span>{model.label}{model.demo && <em>демо</em>}</span>
                     </span>
                     <span>{modelsData?.providers[model.provider] ?? model.provider}</span>
                     <span>{Math.round(model.contextWindow / 1000)}k</span>
@@ -489,7 +489,7 @@ export function SettingsPage() {
           <section id="connectors" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><PlugZap size={13} /> MCP</span>
+                <span className="section-label"><PlugZap size={13} /> Подключения</span>
                 <h2>MCP-коннекторы</h2>
                 <p>Реестр инструментов с явными границами доступа. Секреты не уходят во фронтенд.</p>
               </div>
@@ -530,7 +530,7 @@ export function SettingsPage() {
                           )}
                         </>
                       ) : (
-                        <span className="planned-label">TODO · транспорт заложен</span>
+                        <span className="planned-label">скоро · транспорт заложен</span>
                       )}
                     </div>
                   </div>
@@ -541,7 +541,7 @@ export function SettingsPage() {
             <p className="settings-hint">{connectorsNote}</p>
             {toolResult && (
               <div className="tool-output">
-                <div className="tool-output-head"><Terminal size={12} /> list_files result <button onClick={() => setToolResult(null)}>clear</button></div>
+                <div className="tool-output-head"><Terminal size={12} /> результат list_files <button onClick={() => setToolResult(null)}>очистить</button></div>
                 <pre>{toolResult}</pre>
               </div>
             )}
@@ -550,7 +550,7 @@ export function SettingsPage() {
           <section id="sandbox" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><HardDrive size={13} /> SANDBOX</span>
+                <span className="section-label"><HardDrive size={13} /> Песочница</span>
                 <h2>Изоляция исполнения</h2>
                 <p>Сгенерированный код никогда не выполняется в основном процессе API.</p>
               </div>
@@ -564,15 +564,15 @@ export function SettingsPage() {
                 </div>
               </div>
               <div className="sandbox-checks">
-                <span className={modelsData?.sandbox.process ? 'ok' : 'bad'}><Check size={12} /> process permission model</span>
-                <span className={modelsData?.sandbox.docker ? 'ok' : 'muted'}>{modelsData?.sandbox.docker ? <Check size={12} /> : <AlertTriangle size={12} />} docker network=none</span>
-                <span className="ok"><Check size={12} /> iframe sandbox для статики</span>
-                <span className="ok"><Check size={12} /> outbound guard</span>
+                <span className={modelsData?.sandbox.process ? 'ok' : 'bad'}><Check size={12} /> права процесса</span>
+                <span className={modelsData?.sandbox.docker ? 'ok' : 'muted'}>{modelsData?.sandbox.docker ? <Check size={12} /> : <AlertTriangle size={12} />} Docker без сети</span>
+                <span className="ok"><Check size={12} /> песочница iframe для статики</span>
+                <span className="ok"><Check size={12} /> запрет исходящих запросов</span>
               </div>
             </div>
             {!modelsData?.sandbox.docker && (
               <p className="settings-hint">
-                Docker не найден. Для локального запуска используется process fallback. В продакшене включите Docker:
+                Docker не найден. Для локального запуска код идёт в отдельном процессе. В продакшене включите Docker:
                 это настоящая граница изоляции.
               </p>
             )}
@@ -580,7 +580,7 @@ export function SettingsPage() {
 
           <section id="account" className="settings-card account-card">
             <div>
-              <span className="section-label"><CircleUserRound size={13} /> ACCOUNT</span>
+              <span className="section-label"><CircleUserRound size={13} /> Аккаунт</span>
               <h2>Сессия</h2>
               <p>
                 Google OAuth {authConfig?.googleConfigured ? 'настроен' : 'не настроен'} · dev-вход{' '}
@@ -595,8 +595,8 @@ export function SettingsPage() {
           </section>
 
           <footer className="settings-footer">
-            <span>MODELHIVE v0.1 · free models, orchestrated</span>
-            <a href="https://openrouter.ai/models?max_price=0" target="_blank" rel="noreferrer">free model catalog <ChevronRight size={12} /></a>
+            <span>ModelHive · версия 0.1 · модели в одном улье</span>
+            <a href="https://openrouter.ai/models?max_price=0" target="_blank" rel="noreferrer">каталог бесплатных моделей <ChevronRight size={12} /></a>
           </footer>
         </div>
       </div>

@@ -20,7 +20,7 @@ import { api, formatDate, post } from '../lib/api';
 import type { CodeProject, ModelsResponse, ProjectSummary } from '../types';
 import { useApp } from '../state/AppContext';
 import { useProjectLive } from '../hooks/useProjectLive';
-import { CodeWorkspace } from '../components/code/CodeWorkspace';
+import { CodeWorkspace, statusLabel } from '../components/code/CodeWorkspace';
 
 const EXAMPLES = [
   {
@@ -94,7 +94,7 @@ function CodeLanding() {
     <div className="code-landing">
       <header className="landing-top">
         <div className="topbar-title">
-          <span className="page-kicker"><Code2 size={12} /> CODE MODE</span>
+          <span className="page-kicker"><Code2 size={12} /> Режим кода</span>
           <h1>Комната режиссёра</h1>
         </div>
         <div className="landing-top-meta">
@@ -106,7 +106,7 @@ function CodeLanding() {
       <div className="landing-scroll">
         <section className="landing-hero">
           <div className="landing-copy">
-            <span className="eyebrow"><Sparkles size={13} /> MULTI-AGENT TEAM</span>
+            <span className="eyebrow"><Sparkles size={13} /> Команда моделей</span>
             <h2>
               Опишите идею.
               <br />
@@ -125,7 +125,7 @@ function CodeLanding() {
 
           <div className="director-diagram" aria-hidden="true">
             <div className="diagram-orbit">
-              <div className="diagram-core"><Wand2 size={19} /><span>DIRECTOR</span></div>
+              <div className="diagram-core"><Wand2 size={19} /><span>Режиссёр</span></div>
               {availableModels.slice(0, 3).map((model, index) => (
                 <div key={model.id} className={`diagram-model diagram-model--${index}`}>
                   <i style={{ background: model.color }} />
@@ -133,14 +133,14 @@ function CodeLanding() {
                 </div>
               ))}
               {availableModels.length === 0 && (
-                <div className="diagram-model diagram-model--1"><i /> demo team</div>
+                <div className="diagram-model diagram-model--1"><i /> демо-команда</div>
               )}
               <span className="diagram-ring diagram-ring--1" />
               <span className="diagram-ring diagram-ring--2" />
             </div>
             <div className="diagram-result">
-              <span><Trophy size={13} /> best branch</span>
-              <span><Check size={13} /> validated</span>
+              <span><Trophy size={13} /> лучшая ветка</span>
+              <span><Check size={13} /> проверено</span>
             </div>
           </div>
         </section>
@@ -148,7 +148,7 @@ function CodeLanding() {
         <section className={`code-new-card ${creating ? 'code-new-card--busy' : ''}`}>
           <div className="code-new-head">
             <div>
-              <span className="eyebrow">NEW BUILD</span>
+              <span className="eyebrow">Новая сборка</span>
               <h3>Что построим?</h3>
             </div>
             <span className="code-new-count">{availableModels.length >= 2 ? 'до 4 агентов · одна страница' : 'нужно ≥ 2 моделей'}</span>
@@ -203,7 +203,7 @@ function CodeLanding() {
         <section className="landing-columns">
           <div className="landing-section-head">
             <div>
-              <span className="eyebrow">RECENT RUNS</span>
+              <span className="eyebrow">Недавние</span>
               <h3>Ваши арены</h3>
             </div>
             <span>{projects.length} проектов</span>
@@ -223,7 +223,7 @@ function CodeLanding() {
               {projects.slice(0, 6).map((project) => (
                 <Link to={`/code/${project.id}`} key={project.id} className="project-card">
                   <div className="project-card-top">
-                    <span className={`project-status project-status--${project.status}`}>{project.status}</span>
+                    <span className={`project-status project-status--${project.status}`}>{statusLabel(project.status)}</span>
                     <span>{formatDate(project.updatedAt)}</span>
                   </div>
                   <h4>{project.title}</h4>
@@ -232,7 +232,7 @@ function CodeLanding() {
                     {project.models.slice(0, 3).map((model) => <span key={model}>{model}</span>)}
                   </div>
                   <div className="project-card-bottom">
-                    <span>{project.totalOutputTokens.toLocaleString('ru-RU')} tok</span>
+                    <span>{project.totalOutputTokens.toLocaleString('ru-RU')} ток.</span>
                     <span className="project-open">Открыть <ArrowRight size={13} /></span>
                   </div>
                 </Link>

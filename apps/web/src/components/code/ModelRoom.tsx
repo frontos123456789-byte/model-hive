@@ -69,12 +69,12 @@ export function ModelRoom({
     <aside className="model-room">
       <div className="room-head">
         <div>
-          <span className="eyebrow"><GitBranch size={12} /> DIRECTOR ROOM</span>
+          <span className="eyebrow"><GitBranch size={12} /> Комната режиссёра</span>
           <h2>Ветки</h2>
         </div>
         <span className={`connection ${connected ? 'connection--live' : ''}`}>
           <i />
-          {connected ? 'live' : '...'}
+          {connected ? 'живой' : '…'}
         </span>
       </div>
 
@@ -181,14 +181,14 @@ function BranchCard({
         <div className="branch-file-live">
           <span className="file-pill">{branch.activeFile}</span>
           <span>строка {branch.activeLine ?? 1}</span>
-          <span>{compactNumber(branch.tokens)} tok</span>
+          <span>{compactNumber(branch.tokens)} ток.</span>
         </div>
       )}
 
       {branch.files.length > 0 && !busy && (
         <div className="branch-meta-grid">
           <span>{branch.files.length} файлов</span>
-          <span>{compactNumber(branch.usage.outputTokens)} tok</span>
+          <span>{compactNumber(branch.usage.outputTokens)} ток.</span>
           <span>{branch.validation?.ok ? <><Check size={10} /> valid</> : branch.validation ? 'есть ошибки' : '—'}</span>
           <span>score {branch.score}</span>
         </div>

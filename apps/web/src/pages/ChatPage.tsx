@@ -31,25 +31,25 @@ import { Composer, type ComposerRouting } from '../components/chat/Composer';
 const SUGGESTIONS = [
   {
     icon: Braces,
-    kicker: 'CODE',
+    kicker: 'КОД',
     title: 'Собрать debounce',
     prompt: 'Напиши TypeScript-утилиту debounce с типами, отменой и тестами на Vitest. Объясни краевые случаи.',
   },
   {
     icon: Route,
-    kicker: 'ARCHITECTURE',
+    kicker: 'АРХИТЕКТУРА',
     title: 'SSE или WebSocket',
     prompt: 'Сравни SSE и WebSocket для стриминга ответов AI: задержки, реконнект, прокси, масштабирование. Дай рекомендацию для Fastify.',
   },
   {
     icon: Languages,
-    kicker: 'TRANSLATE',
+    kicker: 'ПЕРЕВОД',
     title: 'Перевод с характером',
     prompt: 'Переведи на английский: «Хороший интерфейс не просит внимания, он его возвращает». Предложи три варианта тона.',
   },
   {
     icon: Lightbulb,
-    kicker: 'REASONING',
+    kicker: 'РАЗБОР',
     title: 'Разобрать компромисс',
     prompt: 'Помоги выбрать: один мощный агент или три параллельные модели с режиссёром? Разбери стоимость, качество и задержку.',
   },
@@ -569,7 +569,7 @@ export function ChatPage() {
             <Menu size={19} />
           </button>
           <div className="topbar-title">
-            <span className="page-kicker"><MessageSquarePlus size={12} /> CHAT</span>
+            <span className="page-kicker"><MessageSquarePlus size={12} /> Чат</span>
             <h1 title={headerTitle}>{headerTitle}</h1>
           </div>
           <div className="topbar-meta">
@@ -577,18 +577,18 @@ export function ChatPage() {
               <div className="live-route">
                 <span className="live-route-dot" style={{ background: stream.model.color }} />
                 <span className="live-route-label">{stream.model.label}</span>
-                <span className="live-route-task">{stream.task ?? 'routing'}</span>
+                <span className="live-route-task">{stream.task ?? 'маршрут'}</span>
               </div>
             ) : lastAssistant?.modelLabel ? (
               <div className="live-route live-route--idle">
                 <span className="live-route-dot" style={{ background: lastModel?.color ?? 'var(--accent)' }} />
                 <span className="live-route-label">{lastAssistant.modelLabel}</span>
-                <span className="live-route-task">last route</span>
+                <span className="live-route-task">прошлый ответ</span>
               </div>
             ) : (
               <div className="pool-pill">
                 <span className={`pool-dot ${poolCount ? 'pool-dot--live' : ''}`} />
-                <span>{poolCount ? `${poolCount} моделей · auto-route` : 'нет провайдеров'}</span>
+                <span>{poolCount ? `${poolCount} моделей · автовыбор` : 'нет провайдеров'}</span>
               </div>
             )}
             <button className="icon-button mobile-only" onClick={startNewChat} aria-label="Новый диалог">
@@ -643,15 +643,14 @@ export function ChatPage() {
           ) : showEmpty ? (
             <div className="chat-empty">
               <div className="chat-empty-hero">
-                <span className="eyebrow"><Sparkles size={13} /> MODEL MESH / READY</span>
+                <span className="eyebrow"><Sparkles size={13} /> Готово к диалогу</span>
                 <h2>
-                  Спросите.
+                  Напишите задачу.
                   <br />
-                  <span>Мы найдём подходящий мозг.</span>
+                  <span>Улей подберёт модель.</span>
                 </h2>
                 <p>
-                  Классификатор за миллисекунды определит тип задачи, выберет бесплатную модель из пула
-                  и переключит её, если лимит закончится.
+                  Запрос сразу уходит нужной модели. Если у неё кончится лимит, ответ продолжится на следующей — без обрыва.
                 </p>
               </div>
 
@@ -688,7 +687,7 @@ export function ChatPage() {
                   )}
                 </div>
                 {authConfig?.mockProvider && (
-                  <p className="pool-demo-note">Сейчас включён demo-провайдер: ответы генерирует локальный движок ModelHive, не внешняя модель.</p>
+                  <p className="pool-demo-note">Сейчас включён демо-провайдер: ответы пишет локальный движок ModelHive, не внешняя модель.</p>
                 )}
               </div>
             </div>
@@ -728,8 +727,8 @@ export function ChatPage() {
             <span>Модель выбирается автоматически · ключи провайдеров не попадают в браузер</span>
             <span className="composer-under-right">
               {lastAssistant?.route?.usage?.outputTokens
-                ? `последний ответ: ${lastAssistant.route.usage.outputTokens} tok`
-                : 'SSE stream · auto fallback'}
+                ? `последний ответ: ${lastAssistant.route.usage.outputTokens} ток.`
+                : 'поток · запасная модель'}
             </span>
           </div>
         </div>

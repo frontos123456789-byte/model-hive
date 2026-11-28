@@ -70,7 +70,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
         <span>{language}</span>
         <button onClick={() => void copy()} type="button">
           {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? 'copied' : 'copy'}
+          {copied ? 'готово' : 'копировать'}
         </button>
       </div>
       <pre>{children}</pre>

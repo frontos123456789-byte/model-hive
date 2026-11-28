@@ -27,15 +27,15 @@ export function Layout() {
         </div>
 
         <nav className="rail-nav" aria-label="Основная навигация">
-          <RailLink to="/chat" icon={MessageSquare} label="Chat" />
-          <RailLink to="/code" icon={Code2} label="Code" />
-          <RailLink to="/settings" icon={Settings} label="Settings" />
+          <RailLink to="/chat" icon={MessageSquare} label="Чат" />
+          <RailLink to="/code" icon={Code2} label="Код" />
+          <RailLink to="/settings" icon={Settings} label="Настройки" />
         </nav>
 
         <div className="rail-bottom">
           {authConfig?.mockProvider && (
-            <span className="rail-demo" title="В пуле есть локальные demo-модели">
-              DEMO
+            <span className="rail-demo" title="В пуле есть локальные демо-модели">
+              ДЕМО
             </span>
           )}
           <button
@@ -48,7 +48,7 @@ export function Layout() {
           </button>
           <NavLink to="/settings" className="rail-user" title={user?.name ?? 'Профиль'}>
             {user?.avatarUrl ? <img src={user.avatarUrl} alt="" /> : <UserRound size={17} />}
-            <span className="rail-user-name">{user?.name?.split(' ')[0] ?? 'Pilot'}</span>
+            <span className="rail-user-name">{user?.name?.split(' ')[0] ?? 'Пилот'}</span>
           </NavLink>
         </div>
       </aside>

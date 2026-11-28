@@ -476,14 +476,53 @@ function buildCodeBundle(request: LlmRequest): string {
   });
 }
 
+function wantsDemoAgent(request: LlmRequest): boolean {
+  return request.purpose === 'chat' && Boolean(request.tools?.length) && /демо-агент/i.test(latestUser(request.messages));
+}
+
 export class MockProvider implements ModelProvider {
   readonly id = 'mock' as const;
   readonly label = 'Local demo';
   readonly configured = true;
 
   async *stream(request: LlmRequest): AsyncGenerator<ProviderStreamEvent> {
+    // A local demo of the agent loop: one prompt asks for two real tools, then a normal answer.
+    if (wantsDemoAgent(request)) {
+      const toolTurns = request.messages.filter((message) => message.role === 'tool').length;
+      if (toolTurns === 0) {
+        yield { type: 'tool_delta', tool: { index: 0, id: 'demo-calc', name: 'calculator' } };
+        yield { type: 'tool_delta', tool: { index: 0, arguments: JSON.stringify({ expression: '12 * 8' }) } };
+        yield { type: 'usage', usage: { inputTokens: 24, outputTokens: 12 } };
+        yield { type: 'finish', finishReason: 'tool_calls' };
+        return;
+      }
+      if (toolTurns === 1) {
+        yield { type: 'tool_delta', tool: { index: 0, id: 'demo-time', name: 'current_time' } };
+        yield { type: 'tool_delta', tool: { index: 0, arguments: JSON.stringify({ timezone: 'Europe/Moscow' }) } };
+        yield { type: 'usage', usage: { inputTokens: 40, outputTokens: 10 } };
+        yield { type: 'finish', finishReason: 'tool_calls' };
+        return;
+      }
+    }
+
+    const demoAnswer = `Посчитал и сверил время. Короткий пример на TypeScript:
+
+\`\`\`ts
+export function debounce<T extends (...args: never[]) => void>(fn: T, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (...args: Parameters<T>) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+\`\`\`
+
+12 × 8 = 96. Это локальный демо-ответ: инструменты отработали по-настоящему, текст собрал встроенный движок.`;
+
     let text: string;
-    if (request.purpose === 'code' || request.purpose === 'repair') {
+    if (wantsDemoAgent(request)) {
+      text = demoAnswer;
+    } else if (request.purpose === 'code' || request.purpose === 'repair') {
       text = buildCodeBundle(request);
     } else if (request.purpose === 'review') {
       text = systemText(request).includes('vertical sections')

@@ -43,16 +43,21 @@
 }
 
 .landing-copy h2 {
-  margin-top: 17px;
-  font-size: clamp(40px, 5vw, 68px);
-  line-height: 0.97;
-  font-weight: 580;
-  letter-spacing: -0.058em;
+  margin-top: 14px;
+  font-size: clamp(36px, 4.6vw, 58px);
+  line-height: 1.02;
+  font-weight: 650;
+  letter-spacing: -0.045em;
 }
 
 .landing-copy h2 span {
-  color: var(--muted);
-  font-weight: 420;
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--accent-text);
 }
 
 .landing-copy > p {
@@ -234,7 +239,7 @@
 }
 
 .diagram-result span:first-child {
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: var(--accent-line);
 }
 
@@ -242,7 +247,7 @@
   position: relative;
   padding: 20px 21px 17px;
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: 22px;
   background:
     linear-gradient(140deg, color-mix(in srgb, var(--panel-2) 75%, transparent), var(--panel)) padding-box,
     linear-gradient(120deg, transparent 20%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 80%) border-box;
@@ -2826,8 +2831,12 @@
   .landing-top-meta .btn {
     display: none;
   }
+  .landing-hero {
+    padding: 20px 0 12px;
+    gap: 12px;
+  }
   .landing-scroll {
-    padding: 0 13px 80px;
+    padding: 0 13px 28px;
   }
   .landing-copy h2 {
     font-size: 38px;
