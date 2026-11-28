@@ -228,8 +228,8 @@ export function SettingsPage() {
             ['connectors', 'MCP-коннекторы'],
             ['sandbox', 'Песочница'],
             ['account', 'Аккаунт'],
-          ].map(([id, label], index) => (
-            <a key={id} href={`#${id}`}><i>{String(index + 1).padStart(2, '0')}</i>{label}</a>
+          ].map(([id, label]) => (
+            <a key={id} href={`#${id}`}>{label}</a>
           ))}
           <div className="settings-index-meta">
             <ShieldCheck size={14} />

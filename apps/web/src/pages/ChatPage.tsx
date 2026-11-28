@@ -104,6 +104,7 @@ export function ChatPage() {
       const result = await api<{ sessions: ChatSessionSummary[] }>(`/api/chat/sessions${suffix}`);
       setSessions(result.sessions);
       setSessionsError(null);
+      window.dispatchEvent(new CustomEvent('mh-sessions-changed'));
     } catch (error) {
       setSessionsError(error instanceof Error ? error.message : 'Не удалось загрузить историю');
     } finally {
@@ -295,7 +296,7 @@ export function ChatPage() {
     const controller = new AbortController();
     abortRef.current = controller;
     nearBottom.current = true;
-    setSidebarOpen(false);
+    window.dispatchEvent(new CustomEvent('mh-close-sidebar'));
     setBusy(true);
     setStream({ role: 'assistant', content: '', model: null, task: null, confidence: null, warnings: [], steps: [], sources: [] });
     return controller;
@@ -443,6 +444,16 @@ export function ChatPage() {
   }, [navigate]);
 
   useEffect(() => {
+    const onRename = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string; title: string }>).detail;
+      if (!detail || sessionRef.current?.id !== detail.id) return;
+      setSession({ ...sessionRef.current, title: detail.title });
+    };
+    window.addEventListener('mh-session-renamed', onRename);
+    return () => window.removeEventListener('mh-session-renamed', onRename);
+  }, []);
+
+  useEffect(() => {
     const onNew = () => startNewChat();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setSidebarOpen(false);
@@ -544,55 +555,20 @@ export function ChatPage() {
   const poolCount = activeModels.length;
 
   return (
-    <div className="chat-page">
-      <SessionSidebar
-        sessions={sessions}
-        activeId={activeId}
-        query={query}
-        onQueryChange={setQuery}
-        onNew={startNewChat}
-        onDelete={(sessionId) => void removeSession(sessionId)}
-        onRename={(sessionId, title) => void renameSession(sessionId, title)}
-        onPin={(sessionId, pinned) => void pinSession(sessionId, pinned)}
-        onExport={(sessionId) => void exportSession(sessionId)}
-        open={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        configuredCount={poolCount}
-        mock={Boolean(authConfig?.mockProvider)}
-        loading={loadingSessions}
-      />
-      {sidebarOpen && <button className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Закрыть" />}
-
+    <div className={`chat-page ${showEmpty ? 'chat-page--empty' : ''}`}>
       <section className="chat-main">
         <header className="page-topbar">
-          <button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="История">
-            <Menu size={19} />
-          </button>
           <div className="topbar-title">
-            <span className="page-kicker"><MessageSquarePlus size={12} /> Чат</span>
-            <h1 title={headerTitle}>{headerTitle}</h1>
+            <h1 title={headerTitle}>{showEmpty ? 'Чат' : headerTitle}</h1>
           </div>
           <div className="topbar-meta">
             {stream?.model ? (
               <div className="live-route">
-                <span className="live-route-dot" style={{ background: stream.model.color }} />
                 <span className="live-route-label">{stream.model.label}</span>
-                <span className="live-route-task">{stream.task ?? 'маршрут'}</span>
               </div>
-            ) : lastAssistant?.modelLabel ? (
-              <div className="live-route live-route--idle">
-                <span className="live-route-dot" style={{ background: lastModel?.color ?? 'var(--accent)' }} />
-                <span className="live-route-label">{lastAssistant.modelLabel}</span>
-                <span className="live-route-task">прошлый ответ</span>
-              </div>
-            ) : (
-              <div className="pool-pill">
-                <span className={`pool-dot ${poolCount ? 'pool-dot--live' : ''}`} />
-                <span>{poolCount ? `${poolCount} моделей · автовыбор` : 'нет провайдеров'}</span>
-              </div>
-            )}
-            <button className="icon-button mobile-only" onClick={startNewChat} aria-label="Новый диалог">
-              <MessageSquarePlus size={18} />
+            ) : null}
+            <button className="icon-button" onClick={startNewChat} aria-label="Новый диалог" title="Новый чат (Ctrl+Shift+O)">
+              <MessageSquarePlus size={16} strokeWidth={1.75} />
             </button>
           </div>
         </header>
@@ -642,53 +618,13 @@ export function ChatPage() {
             </div>
           ) : showEmpty ? (
             <div className="chat-empty">
-              <div className="chat-empty-hero">
-                <span className="eyebrow"><Sparkles size={13} /> Готово к диалогу</span>
-                <h2>
-                  Напишите задачу.
-                  <br />
-                  <span>Улей подберёт модель.</span>
-                </h2>
-                <p>
-                  Запрос сразу уходит нужной модели. Если у неё кончится лимит, ответ продолжится на следующей — без обрыва.
-                </p>
-              </div>
-
-              <div className="suggestion-grid">
-                {SUGGESTIONS.map((suggestion) => (
-                  <button
-                    key={suggestion.title}
-                    className="suggestion-card"
-                    onClick={() => void send(suggestion.prompt)}
-                  >
-                    <span className="suggestion-icon"><suggestion.icon size={16} /></span>
-                    <span className="suggestion-kicker">{suggestion.kicker}</span>
-                    <strong>{suggestion.title}</strong>
-                    <p>{suggestion.prompt}</p>
-                    <span className="suggestion-go">→</span>
+              <h2>Чем помочь?</h2>
+              <div className="example-row">
+                {SUGGESTIONS.slice(0, 3).map((suggestion) => (
+                  <button key={suggestion.title} type="button" className="example-chip" onClick={() => void send(suggestion.prompt)}>
+                    {suggestion.title}
                   </button>
                 ))}
-              </div>
-
-              <div className="pool-strip">
-                <div className="pool-strip-head">
-                  <span><Zap size={13} /> Сейчас в пуле</span>
-                  <span>{poolCount ? `${poolCount} моделей` : 'подключите ключи'}</span>
-                </div>
-                <div className="pool-models">
-                  {activeModels.slice(0, 8).map((model) => (
-                    <span className="pool-chip" key={model.id} title={`${model.description} · ${model.quota.minuteUsed}/${model.quota.minuteLimit} rpm`}>
-                      <i style={{ background: model.color }} />
-                      {model.label}
-                    </span>
-                  ))}
-                  {activeModels.length === 0 && (
-                    <span className="pool-empty">Нет доступных моделей: на сервере не настроены ключи провайдеров (OPENROUTER_API_KEY / GROQ_API_KEY …). Ответы сейчас невозможны.</span>
-                  )}
-                </div>
-                {authConfig?.mockProvider && (
-                  <p className="pool-demo-note">Сейчас включён демо-провайдер: ответы пишет локальный движок ModelHive, не внешняя модель.</p>
-                )}
               </div>
             </div>
           ) : (
@@ -716,21 +652,14 @@ export function ChatPage() {
             onSend={() => void send()}
             onStop={stop}
             busy={busy}
-            placeholder={session ? 'Продолжите диалог…' : 'Опишите задачу — ModelHive выберет модель…'}
+            placeholder="Сообщение"
             models={models}
+            modelsLoading={!modelsData && !modelsError}
             routing={routing}
             onRoutingChange={setRouting}
             personas={user?.personas ?? []}
             agentAvailable={agentAvailable}
           />
-          <div className="composer-under">
-            <span>Модель выбирается автоматически · ключи провайдеров не попадают в браузер</span>
-            <span className="composer-under-right">
-              {lastAssistant?.route?.usage?.outputTokens
-                ? `последний ответ: ${lastAssistant.route.usage.outputTokens} ток.`
-                : 'поток · запасная модель'}
-            </span>
-          </div>
         </div>
       </section>
     </div>

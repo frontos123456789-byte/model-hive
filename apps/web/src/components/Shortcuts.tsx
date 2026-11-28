@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Modal } from './Modal';
+import { CommandPalette } from './CommandPalette';
 
 const SHORTCUTS = [
-  ['/ или Ctrl+K', 'Фокус на поле сообщения'],
+  ['Ctrl/Cmd+K', 'Поиск команд и диалогов'],
+  ['/', 'Фокус на поле сообщения'],
   ['Ctrl/Cmd+Shift+O', 'Новый чат'],
   ['Ctrl/Cmd+N', 'Новый чат'],
   ['Enter', 'Отправить сообщение'],
@@ -22,6 +24,7 @@ export function Shortcuts() {
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [palette, setPalette] = useState(false);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -41,10 +44,10 @@ export function Shortcuts() {
       }
       if (meta && key === 'k') {
         event.preventDefault();
-        if (!location.pathname.startsWith('/chat')) navigate('/chat');
-        window.setTimeout(() => window.dispatchEvent(new CustomEvent('mh-focus-composer')), 30);
+        setPalette(true);
         return;
       }
+      if (event.key === 'Escape') setPalette(false);
       if (typingTarget(event.target) || event.altKey || meta) return;
       if (event.key === '/') {
         event.preventDefault();
@@ -62,6 +65,8 @@ export function Shortcuts() {
   }, [location.pathname, navigate]);
 
   return (
+    <>
+    <CommandPalette open={palette} onClose={() => setPalette(false)} />
     <Modal open={open} onClose={() => setOpen(false)} title="Горячие клавиши" subtitle="Работают на чате и в остальном приложении.">
       <ul className="shortcut-list">
         {SHORTCUTS.map(([keys, label]) => (
@@ -72,5 +77,6 @@ export function Shortcuts() {
         ))}
       </ul>
     </Modal>
+    </>
   );
 }
