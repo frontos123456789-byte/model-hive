@@ -15,7 +15,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     if (this.state.error) {
       return (
         <div className="fatal-error">
-          <p className="eyebrow">UI ERROR</p>
+          <p className="eyebrow">Ошибка интерфейса</p>
           <h1>Интерфейс споткнулся.</h1>
           <p>{this.state.error.message}</p>
           <button className="btn btn--accent" onClick={() => window.location.reload()}>

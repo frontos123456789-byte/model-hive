@@ -1,7 +1,7 @@
 .markdown {
   color: var(--text-soft);
-  font-size: 13px;
-  line-height: 1.72;
+  font-size: 15px;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
@@ -51,7 +51,7 @@
 }
 
 .markdown a {
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom: 1px solid var(--accent-line);
 }
 
@@ -133,11 +133,12 @@
 }
 
 .code-block {
-  margin: 13px 0;
+  margin: 14px 0;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 14px;
   background: var(--code-bg);
   overflow: hidden;
+  box-shadow: var(--shadow-sm);
 }
 
 .code-block-head {
@@ -199,7 +200,7 @@
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-built_in {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .hljs-string,

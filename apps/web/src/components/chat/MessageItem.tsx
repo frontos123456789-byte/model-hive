@@ -16,9 +16,14 @@ function ToolSteps({ steps }: { steps: AgentStepView[] }) {
       {steps.map((step) => {
         const href = safeHref(step.href);
         return (
-          <details key={step.id} className="tool-step" open={step.ok === undefined}>
+          <details
+            key={step.id}
+            className={`tool-step ${step.ok === undefined ? 'tool-step--live' : step.ok ? 'tool-step--ok' : 'tool-step--bad'}`}
+            open={step.ok === undefined}
+          >
             <summary>
-              <span>{step.summary}</span>
+              <span className="tool-step-mark" aria-hidden="true" />
+              <span className="tool-step-summary">{step.summary}</span>
               {href && (
                 <a href={href} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
                   {href.replace(/^https?:\/\//, '').slice(0, 64)}

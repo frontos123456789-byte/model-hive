@@ -73,13 +73,13 @@ function CompareColumn({
         <span className="compare-rank">#{rank}</span>
         <span className="compare-model-dot" />
         <strong>{branch.modelLabel}</strong>
-        {selected && <span className="compare-winner"><Trophy size={11} /> final</span>}
+        {selected && <span className="compare-winner"><Trophy size={11} /> итог</span>}
       </header>
 
       <div className="compare-score">
         <span className="compare-score-value">{branch.score}</span>
         <div>
-          <small>director score</small>
+          <small>оценка режиссёра</small>
           <div className="score-bar"><i style={{ width: `${branch.score}%` }} /></div>
         </div>
       </div>
@@ -89,8 +89,8 @@ function CompareColumn({
           {valid ? <Check size={11} /> : <X size={11} />}
           {valid ? 'валидация' : 'есть ошибки'}
         </span>
-        <span className="pill"><Bug size={11} /> review {branch.review?.score ?? '—'}</span>
-        <span className="pill">{compactNumber(branch.usage.outputTokens)} tok</span>
+        <span className="pill"><Bug size={11} /> ревью {branch.review?.score ?? '—'}</span>
+        <span className="pill">{compactNumber(branch.usage.outputTokens)} ток.</span>
       </div>
 
       <div className="compare-files">

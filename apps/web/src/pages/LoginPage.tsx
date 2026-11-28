@@ -38,43 +38,43 @@ export function LoginPage() {
 
       <header className="login-top">
         <Brand />
-        <span className="login-top-note">free models · orchestrated</span>
+        <span className="login-top-note">бесплатные модели · один чат</span>
       </header>
 
       <div className="login-main">
         <section className="login-copy">
-          <span className="eyebrow"><Sparkles size={13} /> MULTI-MODEL WORKSPACE</span>
-          <h1>
+          <span className="eyebrow"><Sparkles size={13} /> Один улей · много моделей</span>
+          <h1 className="display">
             Один запрос.
             <br />
-            <em>Лучший из умов.</em>
+            <em>Нужный ответ.</em>
           </h1>
           <p>
-            ModelHive сам выбирает бесплатную модель под задачу и переключает её на лимитах. В Code Mode
-            команда моделей делит роли и собирает один сайт у вас на глазах.
+            ModelHive сам выбирает бесплатную модель под задачу и переключает её, если лимит кончился.
+            В режиме кода команда моделей собирает сайт у вас на глазах.
           </p>
 
           <div className="login-features">
             <span><Code2 size={15} /> до 4 агентов на одном холсте</span>
-            <span><LockKeyhole size={15} /> ключи только на бэкенде</span>
-            <span><span className="tiny-dot" /> fallback без обрыва потока</span>
+            <span><LockKeyhole size={15} /> ключи только на сервере</span>
+            <span><span className="tiny-dot" /> запасная модель без обрыва</span>
           </div>
 
           <div className="login-orbit" aria-hidden="true">
             <div className="login-orbit-core"><BrandMark size={46} /></div>
             <div className="orbit-card orbit-card--a">
               <span className="orbit-dot" style={{ background: 'var(--accent)' }} />
-              <b>ATELIER</b>
-              <small>пишет styles.css</small>
+              <b>Ателье</b>
+              <small>пишет стили</small>
             </div>
             <div className="orbit-card orbit-card--b">
-              <span className="orbit-dot" style={{ background: '#39d0d8' }} />
-              <b>SPRINTER</b>
-              <small>проверяет canvas</small>
+              <span className="orbit-dot" style={{ background: 'var(--cyan)' }} />
+              <b>Спринтер</b>
+              <small>проверяет холст</small>
             </div>
             <div className="orbit-card orbit-card--c">
-              <span className="orbit-dot" style={{ background: '#9a8cff' }} />
-              <b>CRITIC</b>
+              <span className="orbit-dot" style={{ background: 'var(--violet)' }} />
+              <b>Критик</b>
               <small>нашёл 2 бага</small>
             </div>
             <span className="orbit-line orbit-line--a" />
@@ -85,15 +85,15 @@ export function LoginPage() {
 
         <section className="login-panel">
           <div className="login-panel-head">
-            <span className="login-panel-kicker">ACCESS</span>
-            <h2>Войти в улей</h2>
-            <p>Только Google OAuth. Без паролей и SMS.</p>
+            <span className="login-panel-kicker">Вход</span>
+            <h2 className="display">В улей</h2>
+            <p>Только Google. Без паролей и SMS.</p>
           </div>
 
           {authConfig?.googleConfigured ? (
             <a className="google-button" href="/api/auth/google">
               <GoogleIcon />
-              <span>Continue with Google</span>
+              <span>Войти через Google</span>
               <ArrowRight size={16} />
             </a>
           ) : (
@@ -113,7 +113,7 @@ export function LoginPage() {
                 }}
               >
                 Войти как Dev Pilot
-                <span className="key-hint">DEV</span>
+                <span className="key-hint">локально</span>
               </button>
             </>
           )}
@@ -126,7 +126,7 @@ export function LoginPage() {
       </div>
 
       <footer className="login-footer">
-        <span>MODELHIVE / v0.1</span>
+        <span>ModelHive · версия 0.1</span>
         <span>OpenRouter · Groq · Cerebras · Google AI Studio</span>
       </footer>
     </div>

@@ -59,11 +59,11 @@ export function SessionSidebar({
     <aside className={`chat-sidebar ${open ? 'chat-sidebar--open' : ''}`}>
       <div className="chat-sidebar-head">
         <div>
-          <span className="eyebrow">THREADS</span>
+          <span className="eyebrow">Диалоги</span>
           <h2>История</h2>
         </div>
         <div className="chat-sidebar-actions">
-          <button className="icon-button" onClick={onClose} aria-label="Закрыть историю">
+          <button className="icon-button mobile-only" onClick={onClose} aria-label="Закрыть историю">
             <X size={17} />
           </button>
           <button className="icon-button icon-button--accent" onClick={onNew} aria-label="Новый чат" title="Новый чат">
@@ -206,7 +206,7 @@ export function SessionSidebar({
           <span className={`pool-dot ${configuredCount > 0 ? 'pool-dot--live' : ''}`} />
           <div>
             <strong>{configuredCount > 0 ? `${configuredCount} моделей в пуле` : 'нет ключей провайдеров'}</strong>
-            <small>{mock ? 'demo включён · ключи на сервере' : 'ключи на сервере'}</small>
+            <small>{mock ? 'демо включено · ключи на сервере' : 'ключи на сервере'}</small>
           </div>
         </div>
       </div>
