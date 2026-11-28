@@ -85,7 +85,8 @@ export function PreviewPane({
   const teamResult = project?.teamResultBranchId
     ? project.branches.find((entry) => entry.id === project.teamResultBranchId)
     : undefined;
-  if ((project?.mode === 'team' || project?.mode === 'crew') && !(teamResult && teamResult.files.length > 0)) {
+  const scripted = Boolean(project?.crew || project?.team);
+  if ((project?.mode === 'team' || project?.mode === 'crew') && scripted && !(teamResult && teamResult.files.length > 0)) {
     const writingCount = project.branches.filter((entry) => ['writing', 'repairing'].includes(entry.status)).length;
     const crewStage = project.crew?.stage ?? 'lobby';
     const title =

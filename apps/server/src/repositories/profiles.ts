@@ -2,6 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { JsonStore } from '../lib/jsonStore.js';
 import type { AuthUser, McpBinding, Persona, UserProfile } from '../types.js';
+import { normalizeAgent } from '../agent/prefs.js';
 
 /** Local-only account used by the dev login (never available in production). */
 export const DEV_USER_EMAIL = 'dev@modelhive.local';
@@ -31,6 +32,7 @@ export class ProfileRepository {
   private hydrate(profile: UserProfile): UserProfile {
     if (!Array.isArray(profile.personas)) profile.personas = [];
     if (profile.theme !== 'light' && profile.theme !== 'dark' && profile.theme !== 'system') profile.theme = 'dark';
+    profile.agent = normalizeAgent(profile.agent);
     return profile;
   }
 
@@ -56,6 +58,7 @@ export class ProfileRepository {
           avatarUrl: identity.avatarUrl,
           stylePrompt: '',
           theme: 'system',
+          agent: normalizeAgent(undefined),
           personas: [],
           mcp: [],
           createdAt: now,
@@ -79,7 +82,7 @@ export class ProfileRepository {
 
   async update(
     userId: string,
-    patch: Partial<Pick<UserProfile, 'stylePrompt' | 'theme' | 'name'>>,
+    patch: Partial<Pick<UserProfile, 'stylePrompt' | 'theme' | 'name' | 'agent'>>,
   ): Promise<UserProfile> {
     let result: UserProfile | null = null;
     await this.store.mutate((document) => {
@@ -89,6 +92,7 @@ export class ProfileRepository {
       if (patch.stylePrompt !== undefined) profile.stylePrompt = patch.stylePrompt.slice(0, 4_000);
       if (patch.theme !== undefined) profile.theme = patch.theme;
       if (patch.name !== undefined) profile.name = patch.name.slice(0, 80);
+      if (patch.agent !== undefined) profile.agent = normalizeAgent(patch.agent);
       profile.updatedAt = new Date().toISOString();
       result = profile;
     });
@@ -195,6 +199,7 @@ export function toPublicProfile(profile: UserProfile) {
     stylePrompt: profile.stylePrompt,
     theme: profile.theme,
     personas: profile.personas ?? [],
+    agent: normalizeAgent(profile.agent),
     mcp: profile.mcp,
     createdAt: profile.createdAt,
   };

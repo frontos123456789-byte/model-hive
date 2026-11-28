@@ -103,6 +103,14 @@ export const config = {
     chatPerMinute: int(process.env.RATE_LIMIT_CHAT_PER_MIN, 20),
     codePerHour: int(process.env.RATE_LIMIT_CODE_PER_HOUR, 10),
     healthPerMinute: int(process.env.RATE_LIMIT_HEALTH_PER_MIN, 30),
+    toolsPerMinute: int(process.env.RATE_LIMIT_TOOLS_PER_MIN, 40),
+  },
+  tavilyApiKey: process.env.TAVILY_API_KEY ?? '',
+  braveApiKey: process.env.BRAVE_SEARCH_API_KEY ?? '',
+  agent: {
+    maxSteps: Math.min(40, Math.max(1, int(process.env.AGENT_MAX_STEPS, 25))),
+    timeBudgetMs: int(process.env.AGENT_TIME_BUDGET_MS, 90_000),
+    codeTimeBudgetMs: int(process.env.AGENT_CODE_TIME_BUDGET_MS, 180_000),
   },
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID ?? '',

@@ -6,11 +6,15 @@ import type { ProfileRepository } from '../repositories/profiles.js';
 import { ChatRepository, newChatMessage, sessionToMarkdown, titleFrom } from '../repositories/chats.js';
 import type { ModelRouter } from '../routing/router.js';
 import { AllModelsFailedError } from '../routing/router.js';
-import type { ChatMessage, ChatRouting, MessageRoute, ModelPreference, ModelPublic, UserProfile } from '../types.js';
+import type { AgentTrace, ChatMessage, ChatRouting, MessageRoute, ModelPreference, ModelPublic, UserProfile } from '../types.js';
 import { openSse } from '../lib/sse.js';
 import { requireUser, sendError } from '../http/guards.js';
 import { RateLimiter, takeRateLimit } from '../http/rateLimit.js';
 import { buildChatMessages } from './prompts.js';
+import { runAgentLoop } from '../agent/loop.js';
+import { toolsFor } from '../agent/registry.js';
+import type { NoteRepository } from '../agent/notes.js';
+import { normalizeAgent } from '../agent/prefs.js';
 
 const createSchema = z.object({ title: z.string().max(100).optional() });
 const preferenceSchema = z.enum(['auto', 'fast', 'smart', 'code']);
@@ -20,6 +24,7 @@ const messageSchema = z.object({
   preference: preferenceSchema.optional(),
   modelId: z.string().min(1).max(80).optional(),
   personaId: z.string().min(1).max(80).nullable().optional(),
+  agent: z.boolean().optional(),
 });
 const patchSchema = z
   .object({
@@ -31,6 +36,7 @@ const patchSchema = z
         modelId: z.string().max(80).nullable().optional(),
         temperature: z.number().min(0).max(2),
         personaId: z.string().max(80).nullable().optional(),
+        agent: z.boolean().optional(),
       })
       .optional(),
   })
@@ -55,6 +61,7 @@ function routingFrom(body: {
   modelId?: string;
   temperature?: number;
   personaId?: string | null;
+  agent?: boolean;
 }, previous?: ChatRouting): ChatRouting {
   const modelId = body.modelId ?? null;
   return {
@@ -62,14 +69,15 @@ function routingFrom(body: {
     modelId,
     temperature: body.temperature ?? previous?.temperature ?? 0.7,
     personaId: body.personaId === undefined ? previous?.personaId ?? null : body.personaId,
+    agent: body.agent === undefined ? Boolean(previous?.agent) : body.agent,
   };
 }
 
 export function registerChatRoutes(
   app: FastifyInstance,
-  deps: { profiles: ProfileRepository; chats: ChatRepository; router: ModelRouter },
+  deps: { profiles: ProfileRepository; chats: ChatRepository; router: ModelRouter; notes: NoteRepository; toolLimiter: RateLimiter },
 ): void {
-  const { profiles, chats, router } = deps;
+  const { profiles, chats, router, notes, toolLimiter } = deps;
   // Running generations by session. Proxies (e.g. the Vercel rewrite) do not
   // always forward a client disconnect upstream, so "stop" must be explicit.
   const active = new Map<string, { userId: string; controller: AbortController }>();
@@ -103,6 +111,7 @@ export function registerChatRoutes(
     let routeSwitches = 0;
     let routeUsage: MessageRoute['usage'];
     let currentModel: ReturnType<typeof publicModel> | null = null;
+    const agentTrace: AgentTrace = { steps: [], sources: [] };
 
     const currentRoute = (): MessageRoute | null =>
       routeModelId
@@ -129,15 +138,33 @@ export function registerChatRoutes(
       assistantMessageId: assistantId,
     });
 
+    const prefs = normalizeAgent(user.agent);
+    const useAgent = Boolean(routing.agent);
+    const events = useAgent
+      ? runAgentLoop({
+          router,
+          messages: buildChatMessages(history, user.stylePrompt, persona, true),
+          tools: toolsFor('chat', prefs.tools),
+          context: { userId: user.id, signal: controller.signal, notes, limiter: toolLimiter },
+          signal: controller.signal,
+          maxSteps: prefs.maxSteps,
+          temperature: routing.temperature,
+          preference: routing.mode === 'model' ? 'auto' : routing.mode,
+          preferredModelId: routing.modelId ?? undefined,
+          purpose: 'chat',
+          requireTools: true,
+        })
+      : router.stream({
+          messages: buildChatMessages(history, user.stylePrompt, persona),
+          purpose: 'chat',
+          signal: controller.signal,
+          temperature: routing.temperature,
+          preference: routing.mode === 'model' ? 'auto' : routing.mode,
+          preferredModelId: routing.modelId ?? undefined,
+        });
+
     try {
-      for await (const event of router.stream({
-        messages: buildChatMessages(history, user.stylePrompt, persona),
-        purpose: 'chat',
-        signal: controller.signal,
-        temperature: routing.temperature,
-        preference: routing.mode === 'model' ? 'auto' : routing.mode,
-        preferredModelId: routing.modelId ?? undefined,
-      })) {
+      for await (const event of events) {
         if (event.type === 'classified') {
           routeTask = event.classification.task;
           routeConfidence = event.classification.confidence;
@@ -165,13 +192,41 @@ export function registerChatRoutes(
         } else if (event.type === 'usage') {
           routeUsage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
           sse.send('usage', { inputTokens: event.inputTokens, outputTokens: event.outputTokens });
+        } else if (event.type === 'reset') {
+          content = '';
+          sse.send('reset', {});
+        } else if (event.type === 'tool_start') {
+          sse.send('tool', { phase: 'start', id: event.id, name: event.name, summary: event.summary, href: event.href });
+        } else if (event.type === 'tool_end') {
+          const step = { id: event.id, name: event.name, summary: event.summary, ok: event.ok, preview: event.preview, href: event.href };
+          agentTrace.steps.push(step);
+          for (const source of event.sources) {
+            if (!agentTrace.sources.some((item) => item.url === source.url)) agentTrace.sources.push(source);
+          }
+          sse.send('tool', { phase: 'end', ...step, sources: event.sources });
         } else if (event.type === 'done') {
-          routeModelId = event.modelId;
-          routeSwitches = event.switches;
-          routeUsage = event.usage;
+          if ('modelId' in event) {
+            routeModelId = event.modelId;
+            routeSwitches = event.switches;
+            routeUsage = event.usage;
+          } else {
+            if (event.model) {
+              currentModel = publicModel(event.model);
+              routeModelId = event.model.id;
+            }
+            routeUsage = event.usage;
+            agentTrace.steps = event.steps;
+            agentTrace.sources = event.sources;
+            if (event.text && event.text !== content) {
+              const extra = event.text.startsWith(content) ? event.text.slice(content.length) : '';
+              if (extra) sse.send('delta', { content: extra });
+              content = event.text;
+            }
+          }
         }
       }
 
+      const trace = agentTrace.steps.length > 0 || agentTrace.sources.length > 0 ? agentTrace : undefined;
       const assistant: ChatMessage = {
         id: assistantId,
         role: 'assistant',
@@ -180,6 +235,7 @@ export function registerChatRoutes(
         modelId: currentModel?.id,
         modelLabel: currentModel?.label,
         route: currentRoute() ?? undefined,
+        agent: trace,
       };
       await chats.appendMessage(user.id, sessionId, assistant);
       finished = true;
@@ -197,6 +253,7 @@ export function registerChatRoutes(
             modelLabel: currentModel?.label,
             stopped: true,
             route: currentRoute() ?? undefined,
+            agent: agentTrace.steps.length > 0 || agentTrace.sources.length > 0 ? agentTrace : undefined,
           };
           await chats.appendMessage(user.id, sessionId, assistant);
         }
@@ -217,6 +274,7 @@ export function registerChatRoutes(
           modelLabel: currentModel?.label,
           error: message,
           route: currentRoute() ?? undefined,
+          agent: agentTrace.steps.length > 0 || agentTrace.sources.length > 0 ? agentTrace : undefined,
         };
         await chats.appendMessage(user.id, sessionId, assistant);
         sse.send('error', { message, partial: content });
@@ -294,6 +352,7 @@ export function registerChatRoutes(
         modelId: body.data.routing.modelId ?? null,
         temperature: body.data.routing.temperature,
         personaId,
+        agent: body.data.routing.agent,
       };
     }
     const ok = await chats.patch(user.id, id, {

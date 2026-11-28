@@ -1009,3 +1009,47 @@
   background: var(--panel);
   padding: 8px 10px;
 }
+
+.agent-tools {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.agent-tool {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-tool input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+}
+
+.agent-tool span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-tool small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.agent-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.agent-steps input {
+  accent-color: var(--accent);
+  width: 100%;
+}

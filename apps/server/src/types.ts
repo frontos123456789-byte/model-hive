@@ -23,6 +23,8 @@ export interface ModelDefinition {
   limits: ModelLimits;
   color: string;
   free: boolean;
+  /** The provider accepts OpenAI-style function calls for this model. */
+  tools: boolean;
   demo?: boolean;
 }
 
@@ -42,6 +44,25 @@ export interface ModelPublic extends ModelDefinition {
   lastUsedAt: string | null;
 }
 
+export interface AgentSource {
+  title: string;
+  url: string;
+}
+
+export interface AgentStepRecord {
+  id: string;
+  name: string;
+  summary: string;
+  ok: boolean;
+  preview?: string;
+  href?: string;
+}
+
+export interface AgentTrace {
+  steps: AgentStepRecord[];
+  sources: AgentSource[];
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
@@ -52,6 +73,7 @@ export interface ChatMessage {
   stopped?: boolean;
   error?: string;
   route?: MessageRoute;
+  agent?: AgentTrace;
 }
 
 export interface MessageRoute {
@@ -74,11 +96,19 @@ export interface Persona {
 /** How a chat picks a model. "model" uses modelId; the others bias the router. */
 export type ModelPreference = 'auto' | 'fast' | 'smart' | 'code';
 
+export interface AgentPreferences {
+  /** Missing or true means the tool is on. */
+  tools: Record<string, boolean>;
+  maxSteps: number;
+}
+
 export interface ChatRouting {
   mode: ModelPreference | 'model';
   modelId: string | null;
   temperature: number;
   personaId: string | null;
+  /** When true, the reply is an agent loop instead of a single completion. */
+  agent?: boolean;
 }
 
 export interface ChatSession {
@@ -111,6 +141,7 @@ export interface UserProfile {
   avatarUrl: string | null;
   stylePrompt: string;
   theme: ThemePreference;
+  agent: AgentPreferences;
   personas: Persona[];
   mcp: McpBinding[];
   createdAt: string;
@@ -304,14 +335,23 @@ export interface RoutePlan {
 }
 
 export interface ProviderStreamEvent {
-  type: 'delta' | 'usage' | 'finish';
+  type: 'delta' | 'usage' | 'finish' | 'tool_delta';
   content?: string;
   reasoning?: string;
   usage?: { inputTokens?: number; outputTokens?: number };
   finishReason?: string;
+  tool?: { index: number; id?: string; name?: string; arguments?: string };
+}
+
+export interface LlmToolCall {
+  id: string;
+  name: string;
+  arguments: string;
 }
 
 export interface LlmMessage {
-  role: 'system' | 'user' | 'assistant';
+  role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  toolCalls?: LlmToolCall[];
+  toolCallId?: string;
 }
