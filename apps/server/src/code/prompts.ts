@@ -80,6 +80,29 @@ Fix the problems and return the COMPLETE corrected JSON bundle using the exact c
   ];
 }
 
+export function buildFollowUpMessages(brief: string, instruction: string, branch: Branch): LlmMessage[] {
+  return [
+    { role: 'system', content: branch.kind === 'node' ? NODE_SYSTEM : STATIC_SYSTEM },
+    {
+      role: 'user',
+      content: `The original brief:
+<<<BRIEF
+${brief.slice(0, 8_000)}
+BRIEF>>>
+
+The user wants this follow-up applied to the SAME project (do not start over, keep what already works):
+<<<FOLLOWUP
+${instruction.slice(0, 4_000)}
+FOLLOWUP>>>
+
+Current files:
+${joinFiles(branch.files)}
+
+Return the COMPLETE corrected JSON bundle using the exact contract from the system prompt. Do not return a partial diff.`,
+    },
+  ];
+}
+
 export function buildReviewMessages(brief: string, branch: Branch): LlmMessage[] {
   return [
     {

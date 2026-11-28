@@ -32,7 +32,7 @@ export function CodeEditor({
   readOnly?: boolean;
   followLine?: number | null;
 }) {
-  const { theme } = useApp();
+  const { resolvedTheme } = useApp();
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const decorationRef = useRef<string[]>([]);
   const [mounted, setMounted] = useState(false);
@@ -92,7 +92,7 @@ export function CodeEditor({
           path={path}
           language={languageFor(path)}
           value={value}
-          theme={theme === 'light' ? 'modelhive-light' : 'modelhive-dark'}
+          theme={resolvedTheme === 'light' ? 'modelhive-light' : 'modelhive-dark'}
           onMount={onMount}
           onChange={(next) => onChange(next ?? '')}
           loading={<div className="editor-loading"><span className="spinner" /> Monaco</div>}

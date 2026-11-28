@@ -11,6 +11,7 @@ import type { CodeEventHub } from './events.js';
 import type { SandboxManager } from './sandbox.js';
 import type { WorkspaceManager } from './workspace.js';
 import { assertSafeRelativePath } from './workspace.js';
+import { buildZip } from './zip.js';
 import type { CodeProject } from '../types.js';
 import type { LiveFile } from './parser.js';
 
@@ -19,10 +20,31 @@ const createSchema = z.object({
   // Crew (roles on one page) is the default; "team" (sections) and "arena" remain available.
   mode: z.enum(['crew', 'team', 'arena']).optional(),
 });
+const followUpSchema = z.object({
+  instruction: z.string().min(2).max(4_000),
+});
 const fileSchema = z.object({
   path: z.string().min(1).max(180),
   content: z.string().max(500_000),
 });
+
+function archiveEntries(project: CodeProject): { name: string; data: string }[] {
+  const chosen =
+    project.branches.find((branch) => branch.id === project.selectedBranchId && branch.files.length > 0) ??
+    project.branches.find((branch) => branch.id === project.teamResultBranchId && branch.files.length > 0) ??
+    null;
+  const branches = chosen ? [chosen] : project.branches.filter((branch) => branch.files.length > 0);
+  const entries: { name: string; data: string }[] = [];
+  const multi = branches.length > 1;
+  for (const branch of branches) {
+    const folder = multi ? `${branch.modelLabel.replace(/[^\w\u0400-\u04FF.-]+/g, '_').slice(0, 40)}/` : '';
+    for (const file of branch.files) {
+      if (file.path.includes('..') || file.path.startsWith('/') || file.path.includes('\\')) continue;
+      entries.push({ name: `${folder}${file.path}`, data: file.content });
+    }
+  }
+  return entries;
+}
 
 function withPreview(project: CodeProject, drafts?: Map<string, LiveFile[]>) {
   return {
@@ -199,6 +221,38 @@ export function registerCodeRoutes(
       comparison: [],
     });
     return { ok: true };
+  });
+
+  app.get('/api/code/projects/:id/archive', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const { id } = request.params as { id: string };
+    const project = await codeRepo.get(user.id, id);
+    if (!project) return sendError(reply, 404, 'Проект не найден', 'NOT_FOUND');
+    const entries = archiveEntries(project);
+    if (entries.length === 0) return sendError(reply, 409, 'Файлы ещё не готовы', 'NOT_READY');
+    const zip = buildZip(entries);
+    const filename = `${project.title.replace(/[^\w\u0400-\u04FF -]+/g, '').trim().slice(0, 60) || 'project'}.zip`;
+    reply.header('content-type', 'application/zip');
+    reply.header('content-disposition', `attachment; filename="project.zip"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    return reply.send(zip);
+  });
+
+  app.post('/api/code/projects/:id/followup', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    if (!takeRateLimit(reply, projectLimiter, user.id, 'Лимит Code Mode на этот час исчерпан.')) return;
+    const { id } = request.params as { id: string };
+    const parsed = followUpSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return sendError(reply, 400, 'Опишите, что поправить', 'VALIDATION');
+    try {
+      const project = await director.followUp(user.id, id, parsed.data.instruction.trim());
+      return { project: withPreview(project, director.liveDrafts(id)) };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Не удалось доработать проект';
+      const status = message.includes('не найден') ? 404 : message.includes('выполн') ? 409 : 400;
+      return sendError(reply, status, message, status === 404 ? 'NOT_FOUND' : status === 409 ? 'PROJECT_BUSY' : 'NOT_READY');
+    }
   });
 
   app.delete('/api/code/projects/:id', async (request, reply) => {

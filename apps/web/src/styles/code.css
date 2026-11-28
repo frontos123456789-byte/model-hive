@@ -2757,7 +2757,7 @@
   .code-layout {
     flex: none;
     grid-template-columns: 258px minmax(0, 1fr);
-    grid-template-rows: minmax(590px, calc(100vh - 165px)) 480px;
+    grid-template-rows: minmax(590px, calc(100dvh - 165px)) 480px;
     overflow: visible;
   }
   .model-room {
@@ -2893,7 +2893,7 @@
   }
   .code-layout {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(520px, calc(100vh - 160px)) 460px;
+    grid-template-rows: auto minmax(520px, calc(100dvh - 160px)) 460px;
     min-height: 0;
   }
   .model-room {

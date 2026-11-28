@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Copy, OctagonAlert, UserRound } from 'lucide-react';
+import { AlertTriangle, Check, Copy, OctagonAlert, Pencil, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import type { ChatMessage, ChatStreamState, ModelPublic } from '../../types';
 import { ModelBadge } from '../ModelBadge';
@@ -8,13 +8,57 @@ function copyText(text: string) {
   void navigator.clipboard.writeText(text).catch(() => undefined);
 }
 
-export function MessageItem({ message, models }: { message: ChatMessage; models: ModelPublic[] }) {
+export function MessageItem({
+  message,
+  models,
+  onEdit,
+  onRegenerate,
+  onRetry,
+}: {
+  message: ChatMessage;
+  models: ModelPublic[];
+  onEdit?: (content: string) => void;
+  onRegenerate?: () => void;
+  onRetry?: () => void;
+}) {
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.content);
   if (message.role === 'user') {
     return (
       <article className="message message--user">
-        <div className="message-user-bubble">{message.content}</div>
-        <span className="message-user-avatar"><UserRound size={14} /></span>
+        {editing ? (
+          <form
+            className="message-edit"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = draft.trim();
+              if (!next || !onEdit) return;
+              setEditing(false);
+              onEdit(next);
+            }}
+          >
+            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="Новый текст сообщения" rows={3} />
+            <div className="message-edit-actions">
+              <button type="button" className="btn btn--ghost btn--small" onClick={() => { setDraft(message.content); setEditing(false); }}>
+                Отмена
+              </button>
+              <button type="submit" className="btn btn--accent btn--small" disabled={!draft.trim()}>
+                Отправить
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="message-user-bubble">{message.content}</div>
+        )}
+        <div className="message-user-side">
+          {onEdit && !editing && (
+            <button className="message-action" type="button" onClick={() => { setDraft(message.content); setEditing(true); }} aria-label="Изменить и отправить снова">
+              <Pencil size={13} />
+            </button>
+          )}
+          <span className="message-user-avatar"><UserRound size={14} /></span>
+        </div>
       </article>
     );
   }
@@ -39,17 +83,31 @@ export function MessageItem({ message, models }: { message: ChatMessage; models:
             <span className="assistant-label">ModelHive</span>
           )}
           {message.stopped && <span className="message-flag"><OctagonAlert size={12} /> остановлено</span>}
-          <button
-            className="message-copy"
-            onClick={() => {
-              copyText(message.content);
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1_400);
-            }}
-            aria-label="Копировать ответ"
-          >
-            {copied ? <Check size={13} /> : <Copy size={13} />}
-          </button>
+          <div className="message-actions">
+            {message.error && onRetry && (
+              <button className="message-action" type="button" onClick={onRetry} aria-label="Повторить">
+                <RefreshCw size={13} />
+                <span>Повторить</span>
+              </button>
+            )}
+            {!message.error && onRegenerate && (
+              <button className="message-action" type="button" onClick={onRegenerate} aria-label="Сгенерировать ещё раз">
+                <RefreshCw size={13} />
+                <span>Ещё раз</span>
+              </button>
+            )}
+            <button
+              className="message-copy"
+              onClick={() => {
+                copyText(message.content);
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1_400);
+              }}
+              aria-label="Копировать ответ"
+            >
+              {copied ? <Check size={13} /> : <Copy size={13} />}
+            </button>
+          </div>
         </div>
         {message.error && (
           <div className="message-error">

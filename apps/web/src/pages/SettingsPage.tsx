@@ -26,7 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, post } from '../lib/api';
-import type { Connector, ConnectorsResponse, ModelsResponse, UserProfile } from '../types';
+import type { Connector, ConnectorsResponse, ModelsResponse, Persona, UserProfile } from '../types';
 import { useApp } from '../state/AppContext';
 import type { Connector as ConnectorType } from '../types';
 
@@ -68,6 +68,9 @@ export function SettingsPage() {
   const [testingTool, setTestingTool] = useState(false);
   const [toolResult, setToolResult] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
+  const [personaName, setPersonaName] = useState('');
+  const [personaPrompt, setPersonaPrompt] = useState('');
+  const [editingPersona, setEditingPersona] = useState<string | null>(null);
 
   useEffect(() => {
     api<ModelsResponse>('/api/models').then(setModelsData).catch((loadError) => toast(loadError.message, 'error'));
@@ -97,6 +100,39 @@ export function SettingsPage() {
     }
     return map;
   }, [configuredModels]);
+
+  const savePersona = async () => {
+    const name = personaName.trim();
+    const prompt = personaPrompt.trim();
+    if (!name || !prompt) return;
+    try {
+      const path = editingPersona ? `/api/profile/personas/${editingPersona}` : '/api/profile/personas';
+      const method = editingPersona ? 'PATCH' : 'POST';
+      const result = await api<{ user: UserProfile }>(path, { method, body: JSON.stringify({ name, prompt }) });
+      setUser(result.user);
+      setPersonaName('');
+      setPersonaPrompt('');
+      setEditingPersona(null);
+      toast(editingPersona ? 'Персона обновлена' : 'Персона сохранена', 'success');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Не удалось сохранить персону', 'error');
+    }
+  };
+
+  const removePersona = async (persona: Persona) => {
+    try {
+      const result = await api<{ user: UserProfile }>(`/api/profile/personas/${persona.id}`, { method: 'DELETE' });
+      setUser(result.user);
+      if (editingPersona === persona.id) {
+        setEditingPersona(null);
+        setPersonaName('');
+        setPersonaPrompt('');
+      }
+      toast('Персона удалена', 'info');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Не удалось удалить персону', 'error');
+    }
+  };
 
   const savePrompt = async () => {
     setSavingPrompt(true);
@@ -176,6 +212,7 @@ export function SettingsPage() {
           {[
             ['profile', 'Профиль'],
             ['style', 'Стиль общения'],
+            ['personas', 'Персоны'],
             ['appearance', 'Оформление'],
             ['models', 'Модельный пул'],
             ['connectors', 'MCP-коннекторы'],
@@ -247,6 +284,43 @@ export function SettingsPage() {
             </div>
           </section>
 
+          <section id="personas" className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <span className="section-label"><Sparkles size={13} /> PERSONAS</span>
+                <h2>Персоны</h2>
+                <p>Сохранённые системные промпты. В чате их можно выбрать командой / или в меню.</p>
+              </div>
+            </div>
+            <div className="persona-list">
+              {(user?.personas ?? []).length === 0 && <p className="settings-hint">Пока пусто. Добавьте первую персону ниже.</p>}
+              {(user?.personas ?? []).map((persona) => (
+                <article key={persona.id} className="persona-row">
+                  <div>
+                    <strong>{persona.name}</strong>
+                    <p>{persona.prompt}</p>
+                  </div>
+                  <div className="persona-row-actions">
+                    <button className="btn btn--ghost btn--small" type="button" onClick={() => { setEditingPersona(persona.id); setPersonaName(persona.name); setPersonaPrompt(persona.prompt); }}>
+                      Править
+                    </button>
+                    <button className="btn btn--danger btn--small" type="button" onClick={() => void removePersona(persona)}>
+                      Удалить
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <input className="persona-name" value={personaName} onChange={(event) => setPersonaName(event.target.value.slice(0, 40))} placeholder="Имя персоны" aria-label="Имя персоны" />
+            <textarea className="style-textarea" value={personaPrompt} onChange={(event) => setPersonaPrompt(event.target.value.slice(0, 4000))} placeholder="Как эта персона должна отвечать…" rows={4} aria-label="Текст персоны" />
+            <div className="settings-actions">
+              <span className="settings-hint">{editingPersona ? 'Правка существующей персоны' : 'Новая персона сохранится в профиле'}</span>
+              <button className="btn btn--accent btn--small" type="button" onClick={() => void savePersona()} disabled={!personaName.trim() || !personaPrompt.trim()}>
+                <Save size={13} /> {editingPersona ? 'Обновить' : 'Добавить'}
+              </button>
+            </div>
+          </section>
+
           <section id="appearance" className="settings-card">
             <div className="settings-card-head">
               <div>
@@ -262,7 +336,11 @@ export function SettingsPage() {
               </button>
               <button className={`theme-card ${theme === 'light' ? 'active' : ''}`} onClick={() => setTheme('light')}>
                 <span className="theme-preview theme-preview--light"><i /><i /><i /></span>
-                <span><Sun size={14} /> Light <small>paper</small></span>
+                <span><Sun size={14} /> Светлая <small>бумага</small></span>
+              </button>
+              <button className={`theme-card ${theme === 'system' ? 'active' : ''}`} onClick={() => setTheme('system')}>
+                <span className="theme-preview theme-preview--light"><i /><i /><i /></span>
+                <span><Sparkles size={14} /> Как в системе</span>
               </button>
             </div>
           </section>

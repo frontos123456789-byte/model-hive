@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  Copy,
+  Download,
   ExternalLink,
   LayoutGrid,
   Monitor,
@@ -32,12 +34,14 @@ export function PreviewPane({
   branch: selectedBranch,
   allBranches,
   capabilities,
+  onCopyFile,
 }: {
   projectId: string;
   project?: CodeProject;
   branch: Branch | null;
   allBranches: Branch[];
   capabilities: SandboxCapabilities | null;
+  onCopyFile?: (text: string) => void;
 }) {
   // Crew/team: the one site is the merged result; agent layers (app.js, styles.css…)
   // are not pages, so the preview always shows the result once it exists.
@@ -220,9 +224,28 @@ export function PreviewPane({
               <Smartphone size={14} />
             </button>
           </div>
-          <button className="icon-button" onClick={() => setReload((value) => value + 1)} title="Перезагрузить превью">
+          <button className="icon-button" onClick={() => setReload((value) => value + 1)} title="Перезагрузить превью" aria-label="Перезагрузить превью">
             <RefreshCw size={14} />
           </button>
+          {onCopyFile && branch.files.length > 0 && (
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Скопировать файл"
+              title="Скопировать файл"
+              onClick={() => {
+                const file = branch.files.find((entry) => entry.path === branch.entry) ?? branch.files[0];
+                if (file) onCopyFile(file.content);
+              }}
+            >
+              <Copy size={14} />
+            </button>
+          )}
+          {branch.files.length > 0 && (
+            <a className="icon-button" href={`/api/code/projects/${projectId}/archive`} title="Скачать ZIP" aria-label="Скачать ZIP">
+              <Download size={14} />
+            </a>
+          )}
           {src && (
             <a className="icon-button" href={src} target="_blank" rel="noreferrer" title="Открыть в новой вкладке">
               <ExternalLink size={14} />

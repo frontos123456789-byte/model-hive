@@ -2,7 +2,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { config } from '../env.js';
-import type { ProfileRepository } from '../repositories/profiles.js';
+import { toPublicProfile, type ProfileRepository } from '../repositories/profiles.js';
 import type { UserProfile } from '../types.js';
 import { clearSessionCookie, getCurrentUser, setSessionCookie } from './session.js';
 import { googleSignInDecision } from './allowlist.js';
@@ -30,16 +30,7 @@ function frontendBase(): string {
 }
 
 function publicProfile(profile: UserProfile) {
-  return {
-    id: profile.id,
-    email: profile.email,
-    name: profile.name,
-    avatarUrl: profile.avatarUrl,
-    stylePrompt: profile.stylePrompt,
-    theme: profile.theme,
-    mcp: profile.mcp,
-    createdAt: profile.createdAt,
-  };
+  return toPublicProfile(profile);
 }
 
 export function registerAuthRoutes(app: FastifyInstance, profiles: ProfileRepository): void {

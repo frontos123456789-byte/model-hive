@@ -62,7 +62,9 @@ function CodeLanding() {
   const [loadingProjects, setLoadingProjects] = useState(true);
 
   useEffect(() => {
-    api<ModelsResponse>('/api/models').then(setModelsData).catch(() => undefined);
+    api<ModelsResponse>('/api/models')
+      .then(setModelsData)
+      .catch((error: unknown) => toast(error instanceof Error ? error.message : 'Не удалось загрузить модели', 'error'));
     api<{ projects: ProjectSummary[] }>('/api/code/projects')
       .then((result) => setProjects(result.projects))
       .catch(() => undefined)

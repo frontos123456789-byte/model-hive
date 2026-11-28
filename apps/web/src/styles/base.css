@@ -18,7 +18,7 @@
   --text: #efe8dc;
   --text-soft: #cdc4b5;
   --muted: #9d9383;
-  --faint: #6f675b;
+  --faint: #b7ad9e;
   --border: #2c2821;
   --border-strong: #3b362d;
   --accent: #e2724a;
@@ -55,7 +55,7 @@
   --text: #1c1915;
   --text-soft: #3d372f;
   --muted: #6e6559;
-  --faint: #a1978a;
+  --faint: #5c5348;
   --border: #e2d9ca;
   --border-strong: #cfc4b1;
   --accent: #c0482a;
@@ -85,6 +85,7 @@ html,
 body,
 #root {
   height: 100%;
+  height: 100dvh;
 }
 
 html {
@@ -167,6 +168,28 @@ img {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 ::-webkit-scrollbar {
@@ -609,6 +632,13 @@ pre {
 }
 .toast button:hover {
   color: var(--text);
+}
+
+.toast-action {
+  flex: none;
+  color: var(--accent);
+  font-weight: 650;
+  padding: 2px 4px;
 }
 
 .modal-backdrop {

@@ -13,7 +13,7 @@ function RailLink({ to, icon: Icon, label }: { to: string; icon: typeof MessageS
 }
 
 export function Layout() {
-  const { user, theme, setTheme, authConfig } = useApp();
+  const { user, resolvedTheme, setTheme, authConfig } = useApp();
   const location = useLocation();
 
   return (
@@ -40,10 +40,11 @@ export function Layout() {
           )}
           <button
             className="rail-icon-button"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            title={resolvedTheme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+            aria-label={resolvedTheme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
           >
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            {resolvedTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
           <NavLink to="/settings" className="rail-user" title={user?.name ?? 'Профиль'}>
             {user?.avatarUrl ? <img src={user.avatarUrl} alt="" /> : <UserRound size={17} />}

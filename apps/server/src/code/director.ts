@@ -47,7 +47,7 @@ import type { ModelRouter } from '../routing/router.js';
 import { AllModelsFailedError } from '../routing/router.js';
 import { isAbortError } from '../providers/errors.js';
 import { BundleStreamTracker, extractJsonValue, parseBundle, type GeneratedBundle, type LiveFile } from './parser.js';
-import { buildGenerationMessages, buildRepairMessages, buildReviewMessages } from './prompts.js';
+import { buildFollowUpMessages, buildGenerationMessages, buildRepairMessages, buildReviewMessages } from './prompts.js';
 import { scoreBranch, validateSyntax } from './validator.js';
 import type { WorkspaceManager } from './workspace.js';
 import type { SandboxManager } from './sandbox.js';
@@ -191,6 +191,126 @@ export class CodeDirector {
 
   isRunning(projectId: string): boolean {
     return this.controllers.has(projectId);
+  }
+
+  /** Revise the finished project in place instead of opening a new arena. */
+  async followUp(userId: string, projectId: string, instruction: string): Promise<CodeProject> {
+    const existing = await this.repo.get(userId, projectId);
+    if (!existing) throw new Error('Проект не найден');
+    if (this.isRunning(projectId)) throw new Error('Проект ещё выполняется');
+    const target = this.revisionTarget(existing);
+    if (!target) throw new Error('Нет готовых файлов для доработки');
+
+    const note = instruction.trim().slice(0, 4_000);
+    const controller = new AbortController();
+    this.controllers.set(projectId, controller);
+    await this.repo.mutateProject(userId, projectId, (draft) => {
+      draft.status = 'generating';
+      draft.phase = 'Дорабатываем по замечанию';
+      draft.error = null;
+      const addition = `\n\nДоработка: ${note}`;
+      draft.brief = `${draft.brief}${addition}`.slice(0, 20_000);
+      draft.updatedAt = now();
+    });
+    const project = await this.repo.get(userId, projectId);
+    if (!project) {
+      this.controllers.delete(projectId);
+      throw new Error('Проект не найден');
+    }
+    this.hub.publish(projectId, 'project.status', { status: project.status, phase: project.phase });
+    setImmediate(() => {
+      void this.runFollowUp(userId, projectId, target.id, note, controller);
+    });
+    return project;
+  }
+
+  private revisionTarget(project: CodeProject): Branch | null {
+    const withFiles = (id: string | null | undefined) =>
+      project.branches.find((branch) => branch.id === id && branch.files.length > 0) ?? null;
+    return (
+      withFiles(project.selectedBranchId) ??
+      withFiles(project.teamResultBranchId) ??
+      [...project.branches].reverse().find((branch) => branch.files.length > 0) ??
+      null
+    );
+  }
+
+  private async runFollowUp(
+    userId: string,
+    projectId: string,
+    branchId: string,
+    instruction: string,
+    controller: AbortController,
+  ): Promise<void> {
+    try {
+      const project = await this.repo.get(userId, projectId);
+      const branch = project?.branches.find((entry) => entry.id === branchId);
+      if (!project || !branch) return;
+      if (controller.signal.aborted) return;
+      branch.status = 'writing';
+      branch.detail = 'доработка по замечанию';
+      branch.error = null;
+      this.publishStatus(branch);
+      const result = await this.router.complete({
+        messages: buildFollowUpMessages(project.brief, instruction, branch),
+        purpose: 'repair',
+        preferredModelId: branch.modelId,
+        temperature: 0.3,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      const parsed = parseBundle(result.text);
+      if (!parsed.ok) {
+        branch.status = 'failed';
+        branch.error = parsed.error;
+        branch.detail = 'доработка не применилась';
+        project.status = 'failed';
+        project.phase = 'Не удалось применить доработку';
+        project.error = parsed.error;
+        project.updatedAt = now();
+        this.publishStatus(branch);
+        await this.repo.replace(project);
+        this.hub.publish(project.id, 'project', { project });
+        return;
+      }
+      await this.applyBundle(project, branch, parsed.bundle);
+      branch.status = 'selected';
+      branch.detail = 'доработка применена';
+      branch.score = Math.max(branch.score, 1);
+      project.selectedBranchId = branch.id;
+      project.status = 'done';
+      project.phase = 'Доработка применена';
+      project.error = null;
+      project.totalOutputTokens += result.usage.outputTokens;
+      project.updatedAt = now();
+      for (const entry of project.branches) {
+        if (entry.id === branch.id) continue;
+        if (entry.status === 'selected') entry.status = 'ready';
+      }
+      await this.repo.replace(project);
+      this.hub.publish(project.id, 'branch.complete', { branch });
+      this.hub.publish(project.id, 'project', { project });
+      this.hub.publish(project.id, 'project.status', { status: project.status, phase: project.phase });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const message = error instanceof Error ? error.message : 'Не удалось доработать проект';
+      const project = await this.repo.get(userId, projectId);
+      if (!project) return;
+      project.status = 'failed';
+      project.phase = 'Доработка остановилась';
+      project.error = message;
+      project.updatedAt = now();
+      const branch = project.branches.find((entry) => entry.id === branchId);
+      if (branch) {
+        branch.status = 'failed';
+        branch.error = message;
+        this.publishStatus(branch);
+      }
+      await this.repo.replace(project);
+      this.hub.publish(project.id, 'project', { project });
+    } finally {
+      if (this.controllers.get(projectId) === controller) this.controllers.delete(projectId);
+    }
   }
 
   /** Up-to-date streamed drafts per branch (the stored project may lag behind). */

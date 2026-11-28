@@ -972,3 +972,40 @@
     gap: 7px;
   }
 }
+
+.persona-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.persona-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.persona-row p {
+  margin: 4px 0 0;
+  color: var(--text-soft);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.persona-row-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.persona-name {
+  width: 100%;
+  margin-bottom: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 8px 10px;
+}

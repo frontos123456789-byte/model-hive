@@ -3,6 +3,7 @@ import type {
   ModelDefinition,
   ModelPublic,
   ProviderId,
+  ModelPreference,
   ProviderStreamEvent,
   TaskKind,
 } from '../types.js';
@@ -18,6 +19,8 @@ export interface RouteRequest {
   task?: TaskKind;
   purpose: LlmPurpose;
   preferredModelId?: string;
+  /** Ranking bias used when no specific model is pinned, and as the fallback order. */
+  preference?: ModelPreference;
   temperature?: number;
   maxTokens?: number;
   maxAttempts?: number;
@@ -63,6 +66,17 @@ interface RankedModel {
   rank: number;
 }
 
+/** Extra rank so a user preference beats the random jitter without ignoring outages. */
+export function preferenceBoost(
+  model: { scores: Record<TaskKind, number>; speed: number },
+  preference: ModelPreference = 'auto',
+): number {
+  if (preference === 'fast') return model.speed * 4;
+  if (preference === 'smart') return model.scores.reasoning * 4;
+  if (preference === 'code') return model.scores.code * 4;
+  return 0;
+}
+
 const CONTINUE_DIRECTIVE =
   'Продолжи ответ ровно с места, где оборвался предыдущий поток. Не повторяй уже написанный текст, не начинай заново и не извиняйся. Просто продолжи.';
 
@@ -85,7 +99,7 @@ export class ModelRouter {
     return classifyTask(input, historyChars);
   }
 
-  private ranked(task: TaskKind, estimatedTokens: number): RankedModel[] {
+  private ranked(task: TaskKind, estimatedTokens: number, preference: ModelPreference = 'auto'): RankedModel[] {
     const hasReal = this.configuredCount() > 0;
     const ranked: RankedModel[] = [];
     for (const model of this.catalog) {
@@ -109,6 +123,7 @@ export class ModelRouter {
         (availability ? 18 : 0) -
         healthPenalty -
         demoPenalty +
+        preferenceBoost(model, preference) +
         Math.random() * 1.6;
       ranked.push({ model, public: publicModel, rank });
     }
@@ -120,8 +135,11 @@ export class ModelRouter {
     return this.runtime.snapshot().filter((model) => model.providerConfigured);
   }
 
-  selectModel(task: TaskKind, options: { exclude?: Set<string>; estimatedTokens?: number; preferredModelId?: string } = {}): RankedModel | null {
-    const ranked = this.ranked(task, options.estimatedTokens ?? 0).filter(
+  selectModel(
+    task: TaskKind,
+    options: { exclude?: Set<string>; estimatedTokens?: number; preferredModelId?: string; preference?: ModelPreference } = {},
+  ): RankedModel | null {
+    const ranked = this.ranked(task, options.estimatedTokens ?? 0, options.preference ?? 'auto').filter(
       (entry) => !options.exclude?.has(entry.model.id) && this.runtime.isAvailable(entry.model),
     );
     if (options.preferredModelId) {
@@ -196,6 +214,7 @@ export class ModelRouter {
         exclude: attempted,
         estimatedTokens: classification.estimatedTokens,
         preferredModelId: attempt === 0 ? request.preferredModelId : undefined,
+        preference: request.preference,
       });
       if (!chosen) {
         failures.push({
@@ -218,10 +237,16 @@ export class ModelRouter {
       }
 
       lastModel = this.runtime.getPublic(chosen.model);
+      const requested = request.preferredModelId;
+      const preference = request.preference ?? 'auto';
       const reason =
-        attempt === 0
-          ? `классификация: ${classification.task} · score ${chosen.model.scores[classification.task]}`
-          : 'fallback после лимита или ошибки';
+        attempt === 0 && requested && chosen.model.id !== requested
+          ? `модель «${requested}» недоступна, берём запасную`
+          : attempt === 0 && preference !== 'auto'
+            ? `предпочтение: ${preference}`
+            : attempt === 0
+              ? `классификация: ${classification.task} · score ${chosen.model.scores[classification.task]}`
+              : 'fallback после лимита или ошибки';
       switches = attempt;
       yield { type: 'route', model: lastModel, attempt, reason };
 

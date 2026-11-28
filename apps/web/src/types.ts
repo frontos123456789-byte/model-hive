@@ -1,6 +1,22 @@
 export type ProviderId = 'openrouter' | 'groq' | 'cerebras' | 'google' | 'mock';
 export type TaskKind = 'code' | 'chat' | 'reasoning' | 'long_context' | 'translation';
-export type Theme = 'dark' | 'light';
+export type Theme = 'dark' | 'light' | 'system';
+
+export interface Persona {
+  id: string;
+  name: string;
+  prompt: string;
+  createdAt: string;
+}
+
+export type ModelPreference = 'auto' | 'fast' | 'smart' | 'code';
+
+export interface ChatRouting {
+  mode: ModelPreference | 'model';
+  modelId: string | null;
+  temperature: number;
+  personaId: string | null;
+}
 
 export interface UserProfile {
   id: string;
@@ -9,6 +25,7 @@ export interface UserProfile {
   avatarUrl: string | null;
   stylePrompt: string;
   theme: Theme;
+  personas: Persona[];
   mcp: McpBinding[];
   createdAt: string;
 }
@@ -83,6 +100,8 @@ export interface ChatSession {
   createdAt: string;
   updatedAt: string;
   messages: ChatMessage[];
+  pinned?: boolean;
+  routing?: ChatRouting;
 }
 
 export interface ChatSessionSummary {
@@ -92,6 +111,7 @@ export interface ChatSessionSummary {
   updatedAt: string;
   messageCount: number;
   lastSnippet: string;
+  pinned?: boolean;
 }
 
 export type BranchStatus =

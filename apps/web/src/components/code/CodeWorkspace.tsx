@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -11,6 +11,8 @@ import {
   LayoutTemplate,
   GitCompareArrows,
   Loader2,
+  Copy,
+  Download,
   Save,
   Square,
   Trophy,
@@ -20,7 +22,9 @@ import { api, uploadFile } from '../../lib/api';
 import type { Branch, ModelsResponse } from '../../types';
 import { useApp } from '../../state/AppContext';
 import { useProjectLive } from '../../hooks/useProjectLive';
-import { CodeEditor, type WriterCursor } from './CodeEditor';
+import type { WriterCursor } from './CodeEditor';
+
+const CodeEditor = lazy(() => import('./CodeEditor').then((module) => ({ default: module.CodeEditor })));
 import { ModelRoom } from './ModelRoom';
 import { PreviewPane } from './PreviewPane';
 import { CompareModal } from './CompareModal';
@@ -46,6 +50,8 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
   const [liveFilePick, setLiveFilePick] = useState<string | null>(null);
   // The canvas is the main stage; code is one click away. Both stay mounted.
   const [view, setView] = useState<'canvas' | 'code'>('canvas');
+  const [followUp, setFollowUp] = useState('');
+  const [refining, setRefining] = useState(false);
   const dirtyRef = useRef(false);
   const valueRef = useRef('');
   const autoSelected = useRef<string | null>(null);
@@ -72,7 +78,9 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
   }, [activeFile]);
 
   useEffect(() => {
-    api<ModelsResponse>('/api/models').then(setModelsData).catch(() => undefined);
+    api<ModelsResponse>('/api/models')
+      .then(setModelsData)
+      .catch((error: unknown) => toast(error instanceof Error ? error.message : 'Не удалось загрузить модели', 'error'));
   }, []);
 
   useEffect(() => {
@@ -312,9 +320,14 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
               Стоп
             </button>
           ) : (
-            <Link to="/code" className="btn btn--accent btn--small">
-              <ChevronRight size={14} /> Новая арена
-            </Link>
+            <>
+              <a className="btn btn--ghost btn--small" href={`/api/code/projects/${project.id}/archive`}>
+                <Download size={14} /> ZIP
+              </a>
+              <Link to="/code" className="btn btn--accent btn--small">
+                <ChevronRight size={14} /> Новая арена
+              </Link>
+            </>
           )}
         </div>
       </header>
@@ -372,6 +385,19 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
                   <span>{activeBranch?.modelLabel}</span>
                   <ChevronRight size={11} />
                   <strong>{activeFile}</strong>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      const text = activeFileData?.content ?? value;
+                      void navigator.clipboard.writeText(text).then(
+                        () => toast('Файл скопирован', 'success'),
+                        () => toast('Не удалось скопировать файл', 'error'),
+                      );
+                    }}
+                  >
+                    <Copy size={12} /> Копировать
+                  </button>
                 </>
               ) : (
                 <span className="muted">файлы ещё не готовы</span>
@@ -446,23 +472,31 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
                   ))}
                 </div>
               )}
-              {liveMode && liveShown && activeBranch ? (
-                <CodeEditor
-                  path={`${activeBranch.id}/${liveShown.path}`}
-                  value={liveShown.content}
-                  onChange={() => undefined}
-                  writers={writers}
-                  readOnly
-                  followLine={following && liveShown.path === activeBranch.activeFile ? activeBranch.activeLine : null}
-                />
+              {view !== 'code' ? (
+                <div className="editor-placeholder">
+                  <p>Редактор откроется на вкладке «Код».</p>
+                </div>
               ) : (
-                <CodeEditor
-                  path={activeFile ? `${activeBranch?.id}/${activeFile}` : null}
-                  value={value}
-                  onChange={onChange}
-                  writers={writers}
-                  readOnly={busy}
-                />
+                <Suspense fallback={<div className="editor-loading"><span className="spinner" /> Загружаем редактор</div>}>
+                  {liveMode && liveShown && activeBranch ? (
+                    <CodeEditor
+                      path={`${activeBranch.id}/${liveShown.path}`}
+                      value={liveShown.content}
+                      onChange={() => undefined}
+                      writers={writers}
+                      readOnly
+                      followLine={following && liveShown.path === activeBranch.activeFile ? activeBranch.activeLine : null}
+                    />
+                  ) : (
+                    <CodeEditor
+                      path={activeFile ? `${activeBranch?.id}/${activeFile}` : null}
+                      value={value}
+                      onChange={onChange}
+                      writers={writers}
+                      readOnly={busy}
+                    />
+                  )}
+                </Suspense>
               )}
               {waitingForTokens && activeBranch && (
                 <div className="editor-writing-overlay">
@@ -499,6 +533,38 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           )}
         </section>
 
+        <form
+          className="followup-bar"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const instruction = followUp.trim();
+            if (instruction.length < 2 || refining || busy) return;
+            setRefining(true);
+            void api<{ project: typeof project }>(`/api/code/projects/${project.id}/followup`, {
+              method: 'POST',
+              body: JSON.stringify({ instruction }),
+            })
+              .then((result) => {
+                setProject(result.project);
+                setFollowUp('');
+                toast('Доработка запущена', 'success');
+              })
+              .catch((error: unknown) => toast(error instanceof Error ? error.message : 'Не удалось доработать', 'error'))
+              .finally(() => setRefining(false));
+          }}
+        >
+          <input
+            className="followup-input"
+            value={followUp}
+            onChange={(event) => setFollowUp(event.target.value)}
+            placeholder="Что поправить в этом проекте…"
+            aria-label="Доработка проекта"
+            disabled={busy || refining}
+          />
+          <button className="btn btn--accent btn--small" type="submit" disabled={busy || refining || followUp.trim().length < 2}>
+            {refining ? 'Запускаем…' : 'Доработать'}
+          </button>
+        </form>
         <PreviewPane
           key={activeBranch?.id ?? 'none'}
           projectId={project.id}
@@ -506,6 +572,12 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           branch={activeBranch}
           allBranches={project.branches}
           capabilities={modelsData?.sandbox ?? null}
+          onCopyFile={(text) => {
+            void navigator.clipboard.writeText(text).then(
+              () => toast('Файл скопирован', 'success'),
+              () => toast('Не удалось скопировать файл', 'error'),
+            );
+          }}
         />
       </div>
 
