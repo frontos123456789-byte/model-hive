@@ -71,7 +71,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
   // File picked by the user while a branch streams; null follows the model's cursor.
   const [liveFilePick, setLiveFilePick] = useState<string | null>(null);
   // The canvas is the main stage; code is one click away. Both stay mounted.
-  const [view, setView] = useState<'canvas' | 'code'>('canvas');
+  const [view, setView] = useState<'chat' | 'canvas' | 'code'>('canvas');
   const [followUp, setFollowUp] = useState('');
   const [refining, setRefining] = useState(false);
   const dirtyRef = useRef(false);
@@ -306,7 +306,6 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           <ArrowLeft size={17} />
         </Link>
         <div className="workspace-title">
-          <span className="page-kicker"><span className={`status-dot status-dot--${project.status}`} /> Арена · {statusLabel(project.task)}</span>
           <h1>{project.title}</h1>
         </div>
         <div className="workspace-status">
@@ -325,11 +324,14 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
           </div>
         </div>
         <div className="view-switch" role="tablist" aria-label="Вид">
+          <button role="tab" aria-selected={view === 'chat'} className={view === 'chat' ? 'active' : ''} onClick={() => setView('chat')}>
+            Чат
+          </button>
           <button role="tab" aria-selected={view === 'canvas'} className={view === 'canvas' ? 'active' : ''} onClick={() => setView('canvas')}>
-            <LayoutTemplate size={14} /> Холст
+            <LayoutTemplate size={16} strokeWidth={1.75} /> Превью
           </button>
           <button role="tab" aria-selected={view === 'code'} className={view === 'code' ? 'active' : ''} onClick={() => setView('code')}>
-            <Code2 size={14} /> Код
+            <Code2 size={16} strokeWidth={1.75} /> Код
           </button>
         </div>
         <div className="workspace-actions">
@@ -362,7 +364,7 @@ export function CodeWorkspace({ projectId }: { projectId: string }) {
         <div className="context-stats">
           <span>{project.totalOutputTokens.toLocaleString('ru-RU')} выходных ток.</span>
           <span>{project.branches.length} ветки</span>
-          <span>classifier {(project.classificationConfidence * 100).toFixed(0)}%</span>
+          <span>классификатор {(project.classificationConfidence * 100).toFixed(0)}%</span>
           {selectedBranch && <span className="context-selected"><Trophy size={11} /> {selectedBranch.modelLabel}</span>}
         </div>
       </div>

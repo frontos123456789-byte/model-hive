@@ -11,29 +11,32 @@ function copyText(text: string) {
 
 function ToolSteps({ steps }: { steps: AgentStepView[] }) {
   if (steps.length === 0) return null;
+  const live = steps.some((step) => step.ok === undefined);
   return (
     <div className="tool-steps">
-      {steps.map((step) => {
-        const href = safeHref(step.href);
-        return (
-          <details
-            key={step.id}
-            className={`tool-step ${step.ok === undefined ? 'tool-step--live' : step.ok ? 'tool-step--ok' : 'tool-step--bad'}`}
-            open={step.ok === undefined}
-          >
-            <summary>
-              <span className="tool-step-mark" aria-hidden="true" />
-              <span className="tool-step-summary">{step.summary}</span>
+      <details className={`tool-step ${live ? 'tool-step--live' : 'tool-step--ok'}`} open={live}>
+        <summary>
+          <span className="tool-step-mark" aria-hidden="true" />
+          <span className="tool-step-summary">{live ? 'Думает' : `Шаги · ${steps.length}`}</span>
+        </summary>
+        {steps.map((step) => {
+          const href = safeHref(step.href);
+          return (
+            <p key={step.id}>
+              {step.summary}
+              {step.preview ? ` — ${step.preview}` : ''}
               {href && (
-                <a href={href} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
-                  {href.replace(/^https?:\/\//, '').slice(0, 64)}
-                </a>
+                <>
+                  {' '}
+                  <a href={href} target="_blank" rel="noreferrer">
+                    {href.replace(/^https?:\/\//, '').slice(0, 48)}
+                  </a>
+                </>
               )}
-            </summary>
-            {step.preview && <p>{step.preview}</p>}
-          </details>
-        );
-      })}
+            </p>
+          );
+        })}
+      </details>
     </div>
   );
 }
