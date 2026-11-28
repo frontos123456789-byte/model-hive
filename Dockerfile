@@ -1,5 +1,8 @@
 # ModelHive API (Fastify) — long-lived container for Option A.
 # The web SPA is deployed separately on Vercel; this image serves /api only.
+# Agent search/fetch use cheerio (pure JS). The code tool uses QuickJS compiled
+# to WASM (quickjs-emscripten), so this image needs no extra native packages.
+# Python is not sandboxed here: Pyodide does not fit a 256MB machine.
 
 FROM node:22-alpine AS build
 WORKDIR /app

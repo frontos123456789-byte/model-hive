@@ -26,7 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, post } from '../lib/api';
-import type { Connector, ConnectorsResponse, ModelsResponse, Persona, UserProfile } from '../types';
+import type { AgentPreferences, Connector, ConnectorsResponse, ModelsResponse, Persona, UserProfile } from '../types';
 import { useApp } from '../state/AppContext';
 import type { Connector as ConnectorType } from '../types';
 
@@ -71,9 +71,18 @@ export function SettingsPage() {
   const [personaName, setPersonaName] = useState('');
   const [personaPrompt, setPersonaPrompt] = useState('');
   const [editingPersona, setEditingPersona] = useState<string | null>(null);
+  const [agentTools, setAgentTools] = useState<Array<{ name: string; title: string; ui: string }>>([]);
+  const [agentPrefs, setAgentPrefs] = useState<AgentPreferences>({ tools: {}, maxSteps: 25 });
+  const [savingAgent, setSavingAgent] = useState(false);
 
   useEffect(() => {
     api<ModelsResponse>('/api/models').then(setModelsData).catch((loadError) => toast(loadError.message, 'error'));
+    api<{ tools: Array<{ name: string; title: string; ui: string }>; agent: AgentPreferences }>('/api/agent/tools')
+      .then((result) => {
+        setAgentTools(result.tools);
+        setAgentPrefs(result.agent);
+      })
+      .catch(() => undefined);
     api<ConnectorsResponse>('/api/mcp/connectors')
       .then((result) => {
         setConnectors(result.connectors);
@@ -213,6 +222,7 @@ export function SettingsPage() {
             ['profile', 'Профиль'],
             ['style', 'Стиль общения'],
             ['personas', 'Персоны'],
+            ['agent', 'Агент'],
             ['appearance', 'Оформление'],
             ['models', 'Модельный пул'],
             ['connectors', 'MCP-коннекторы'],
@@ -319,6 +329,67 @@ export function SettingsPage() {
                 <Save size={13} /> {editingPersona ? 'Обновить' : 'Добавить'}
               </button>
             </div>
+          </section>
+
+          <section id="agent" className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <span className="section-label"><Wrench size={13} /> AGENT</span>
+                <h2>Агент</h2>
+                <p>Какие инструменты модель может вызывать сама, и сколько шагов ей можно сделать.</p>
+              </div>
+            </div>
+            <div className="agent-tools">
+              {agentTools.map((tool) => (
+                <label key={tool.name} className="agent-tool">
+                  <input
+                    type="checkbox"
+                    checked={agentPrefs.tools[tool.name] !== false}
+                    onChange={(event) =>
+                      setAgentPrefs((current) => ({
+                        ...current,
+                        tools: { ...current.tools, [tool.name]: event.target.checked },
+                      }))
+                    }
+                  />
+                  <span>
+                    <strong>{tool.title}</strong>
+                    <small>{tool.ui}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <label className="agent-steps">
+              <span>Максимум шагов: {agentPrefs.maxSteps}</span>
+              <input
+                type="range"
+                min={1}
+                max={40}
+                step={1}
+                value={agentPrefs.maxSteps}
+                aria-label="Максимум шагов агента"
+                onChange={(event) => setAgentPrefs((current) => ({ ...current, maxSteps: Number(event.target.value) }))}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn--accent"
+              disabled={savingAgent}
+              onClick={() => {
+                setSavingAgent(true);
+                api<{ user: UserProfile }>('/api/profile', { method: 'PATCH', body: JSON.stringify({ agent: agentPrefs }) })
+                  .then((result) => {
+                    setUser(result.user);
+                    if (result.user.agent) setAgentPrefs(result.user.agent);
+                    toast('Настройки агента сохранены', 'success');
+                  })
+                  .catch((error: unknown) => toast(error instanceof Error ? error.message : 'Не удалось сохранить', 'error'))
+                  .finally(() => setSavingAgent(false));
+              }}
+            >
+              {savingAgent ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+              Сохранить
+            </button>
           </section>
 
           <section id="appearance" className="settings-card">

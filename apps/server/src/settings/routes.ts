@@ -10,11 +10,18 @@ import { CONNECTORS, getConnector } from '../mcp/registry.js';
 import type { FilesystemConnector } from '../mcp/filesystem.js';
 import type { McpBinding } from '../types.js';
 import { toPublicProfile } from '../repositories/profiles.js';
+import { toolCatalog } from '../agent/registry.js';
 
 const patchSchema = z.object({
   stylePrompt: z.string().max(4_000).optional(),
   theme: z.enum(['dark', 'light', 'system']).optional(),
   name: z.string().min(1).max(80).optional(),
+  agent: z
+    .object({
+      tools: z.record(z.boolean()),
+      maxSteps: z.number().int().min(1).max(40),
+    })
+    .optional(),
 });
 const personaSchema = z.object({
   name: z.string().min(1).max(40),
@@ -89,6 +96,12 @@ export function registerSettingsRoutes(
     }
   });
 
+  app.get('/api/agent/tools', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    return { tools: toolCatalog(), agent: user.agent };
+  });
+
   app.get('/api/models', async (request, reply) => {
     const user = await requireUser(request, reply, profiles, config);
     if (!user) return;
@@ -116,7 +129,7 @@ export function registerSettingsRoutes(
         connected: bindings.get(connector.id)?.enabled ?? false,
         connectedAt: bindings.get(connector.id)?.connectedAt ?? null,
       })),
-      note: 'Встроенный filesystem-коннектор работает (read-only). Remote MCP-транспорт и tool-loop пока TODO.',
+      note: 'Встроенный filesystem-коннектор работает (read-only). Агент в чате вызывает свои инструменты. Remote MCP (браузер, GitHub, Notion) всё ещё в планах.',
     };
   });
 

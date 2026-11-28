@@ -1,11 +1,12 @@
 import type { ChatMessage, LlmMessage } from '../types.js';
+import { AGENT_SYSTEM } from '../agent/prompts.js';
 
 const MAX_CONTEXT_CHARS = 90_000;
 const BASE_SYSTEM = `Ты — полезный ассистент внутри ModelHive, агрегатора бесплатных AI-моделей.
 Отвечай на языке пользователя. Будь точным и конкретным. Если не знаешь — скажи честно.
 Используй markdown, а код оформляй в fenced code blocks с указанием языка.`;
 
-export function buildChatMessages(history: ChatMessage[], stylePrompt: string, personaPrompt = ''): LlmMessage[] {
+export function buildChatMessages(history: ChatMessage[], stylePrompt: string, personaPrompt = '', agent = false): LlmMessage[] {
   const persona = personaPrompt.trim().slice(0, 4_000);
   const style = stylePrompt.trim().slice(0, 4_000);
   const extra = [
@@ -18,7 +19,7 @@ export function buildChatMessages(history: ChatMessage[], stylePrompt: string, p
   ]
     .filter(Boolean)
     .join('\n\n');
-  const system = extra ? `${BASE_SYSTEM}\n\n${extra}` : BASE_SYSTEM;
+  const system = [BASE_SYSTEM, agent ? AGENT_SYSTEM : '', extra].filter(Boolean).join('\n\n');
 
   const usable = history.filter((message) => message.role === 'user' || message.role === 'assistant');
   const selected: LlmMessage[] = [];

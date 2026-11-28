@@ -262,6 +262,36 @@ describe('new chat and code endpoints', () => {
     expect(contents.some((content) => content.includes('Проверь запасной маршрут'))).toBe(false);
   }, 30_000);
 
+  it('answers in agent mode and saves tool settings', async () => {
+    const cookie = await devLogin();
+    const headers = { cookie, origin: ORIGIN };
+    const tools = await app.inject({ method: 'GET', url: '/api/agent/tools', headers: { cookie } });
+    expect(tools.statusCode).toBe(200);
+    expect(tools.json().tools.some((tool: { name: string }) => tool.name === 'web_search')).toBe(true);
+    const saved = await app.inject({
+      method: 'PATCH',
+      url: '/api/profile',
+      headers,
+      payload: { agent: { ...tools.json().agent, maxSteps: 8, tools: { ...tools.json().agent.tools, run_code: false } } },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().user.agent.maxSteps).toBe(8);
+    expect(saved.json().user.agent.tools.run_code).toBe(false);
+    const created = await app.inject({ method: 'POST', url: '/api/chat/sessions', headers, payload: {} });
+    const id = created.json().session.id as string;
+    const sent = await app.inject({
+      method: 'POST',
+      url: `/api/chat/sessions/${id}/messages`,
+      headers,
+      payload: { content: 'Привет, агент', agent: true },
+    });
+    expect(sent.statusCode).toBe(200);
+    expect(sent.body).toContain('event: done');
+    expect(sent.body).toContain('demo-провайдером');
+    const loaded = await app.inject({ method: 'GET', url: `/api/chat/sessions/${id}`, headers: { cookie } });
+    expect(loaded.json().session.routing.agent).toBe(true);
+  }, 20_000);
+
   it('refuses a code archive and follow-up for a missing project', async () => {
     const cookie = await devLogin();
     const headers = { cookie, origin: ORIGIN };

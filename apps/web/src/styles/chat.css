@@ -902,6 +902,79 @@
   padding: 5px 8px 8px 14px;
 }
 
+.agent-toggle {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.agent-toggle--on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.agent-toggle:disabled {
+  opacity: 0.45;
+}
+
+.tool-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+
+.tool-step {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 6px 10px;
+}
+
+.tool-step summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.tool-step summary a,
+.message-sources a {
+  color: var(--accent);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.tool-step p {
+  margin: 6px 0 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.message-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.message-sources > span {
+  color: var(--faint);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .composer-style-link {
   display: inline-flex;
   align-items: center;
@@ -1069,6 +1142,16 @@
   .composer-style-link,
   .composer-under span:first-child {
     display: none;
+  }
+  .composer-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .agent-toggle {
+    min-height: 44px;
+  }
+  .tool-step summary {
+    font-size: 14px;
   }
   .composer-under {
     justify-content: flex-end;
@@ -1422,6 +1505,7 @@
 @media (pointer: coarse) {
   .icon-button,
   .send-button,
+  .agent-toggle,
   .session-delete,
   .session-menu-button,
   .rail-link,

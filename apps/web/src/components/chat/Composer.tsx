@@ -14,6 +14,7 @@ export interface ComposerRouting {
   modelId: string | null;
   temperature: number;
   personaId: string | null;
+  agent: boolean;
 }
 
 export function Composer({
@@ -27,6 +28,7 @@ export function Composer({
   routing,
   onRoutingChange,
   personas,
+  agentAvailable,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -38,6 +40,7 @@ export function Composer({
   routing: ComposerRouting;
   onRoutingChange: (routing: ComposerRouting) => void;
   personas: Persona[];
+  agentAvailable: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -194,7 +197,17 @@ export function Composer({
         rows={1}
         aria-label="Сообщение"
       />
-      <div className="composer-bar">
+        <div className="composer-bar">
+        <button
+          type="button"
+          className={`agent-toggle ${routing.agent && agentAvailable ? 'agent-toggle--on' : ''}`}
+          aria-pressed={routing.agent && agentAvailable}
+          disabled={!agentAvailable}
+          title={agentAvailable ? 'Агент сам решает, какие инструменты вызвать' : 'У выбранной модели нет инструментов'}
+          onClick={() => onRoutingChange({ ...routing, agent: !routing.agent })}
+        >
+          Агент
+        </button>
         <div className="model-picker" ref={pickerRef}>
           <button
             type="button"
@@ -241,6 +254,7 @@ export function Composer({
                   >
                     <i style={{ background: model.color }} />
                     {model.label}
+                    {model.tools && <small>агент</small>}
                     {model.health === 'cooling' && <small>пауза</small>}
                   </button>
                 ))}

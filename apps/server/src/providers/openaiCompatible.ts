@@ -1,4 +1,4 @@
-import type { ProviderId, ProviderStreamEvent } from '../types.js';
+import type { LlmMessage, ProviderId, ProviderStreamEvent } from '../types.js';
 import { ProviderError, StreamInterruptedError, isAbortError, parseRetryAfter } from './errors.js';
 import type { LlmRequest, ModelProvider } from './types.js';
 
@@ -12,9 +12,32 @@ interface CompatibleProviderOptions {
   ttftTimeoutMs?: number;
 }
 
+function toOpenAiMessage(message: LlmMessage): Record<string, unknown> {
+  if (message.role === 'tool') {
+    return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+  }
+  if (message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0) {
+    return {
+      role: 'assistant',
+      content: message.content || null,
+      tool_calls: message.toolCalls.map((call) => ({
+        id: call.id,
+        type: 'function',
+        function: { name: call.name, arguments: call.arguments },
+      })),
+    };
+  }
+  return { role: message.role, content: message.content };
+}
+
 interface OpenAiChunk {
   choices?: Array<{
-    delta?: { content?: string | Array<{ type?: string; text?: string }>; reasoning?: string; reasoning_content?: string };
+    delta?: {
+      content?: string | Array<{ type?: string; text?: string }>;
+      reasoning?: string;
+      reasoning_content?: string;
+      tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
+    };
     finish_reason?: string | null;
     message?: { content?: string };
   }>;
@@ -89,10 +112,11 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         },
         body: JSON.stringify({
           model: request.model.upstreamModel,
-          messages: request.messages,
+          messages: request.messages.map(toOpenAiMessage),
           stream: true,
           temperature: request.temperature,
           max_tokens: Math.min(request.maxTokens, request.model.maxOutput),
+          ...(request.tools && request.tools.length > 0 ? { tools: request.tools, tool_choice: 'auto' } : {}),
         }),
         signal: controller.signal,
       });
@@ -189,6 +213,24 @@ export class OpenAiCompatibleProvider implements ModelProvider {
                   sawToken = true;
                 }
                 yield { type: 'delta', reasoning };
+              }
+              const toolCalls = choice?.delta?.tool_calls;
+              if (toolCalls) {
+                for (const call of toolCalls) {
+                  if (!sawToken) {
+                    clearTtft();
+                    sawToken = true;
+                  }
+                  yield {
+                    type: 'tool_delta',
+                    tool: {
+                      index: call.index ?? 0,
+                      id: call.id,
+                      name: call.function?.name,
+                      arguments: call.function?.arguments,
+                    },
+                  };
+                }
               }
               if (chunk.usage) {
                 yield {

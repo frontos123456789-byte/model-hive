@@ -75,7 +75,7 @@ export function ChatPage() {
   const [loadingSession, setLoadingSession] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [modelsError, setModelsError] = useState<string | null>(null);
-  const [routing, setRouting] = useState<ComposerRouting>({ mode: 'auto', modelId: null, temperature: 0.7, personaId: null });
+  const [routing, setRouting] = useState<ComposerRouting>({ mode: 'auto', modelId: null, temperature: 0.7, personaId: null, agent: true });
   const [announce, setAnnounce] = useState('');
   const [draft, setDraft] = useState('');
   const [pendingUser, setPendingUser] = useState<ChatMessage | null>(null);
@@ -187,8 +187,14 @@ export function ChatPage() {
       modelId: stored?.modelId ?? null,
       temperature: stored?.temperature ?? 0.7,
       personaId: stored?.personaId ?? null,
+      agent: stored?.agent ?? true,
     });
   }, [session?.id]);
+
+  const agentAvailable = useMemo(() => {
+    if (routing.modelId) return Boolean(models.find((model) => model.id === routing.modelId)?.tools);
+    return models.length === 0 || models.some((model) => model.providerConfigured && model.tools);
+  }, [models, routing.modelId]);
 
   const requestOptions = useCallback((): ChatRequestOptions => {
     return {
@@ -196,8 +202,9 @@ export function ChatPage() {
       preference: routing.mode === 'model' ? 'auto' : routing.mode,
       modelId: routing.mode === 'model' ? routing.modelId : null,
       personaId: routing.personaId,
+      agent: routing.agent && agentAvailable,
     };
-  }, [routing]);
+  }, [routing, agentAvailable]);
 
   const updateStream = (updater: (current: ChatStreamState) => ChatStreamState) => {
     setStream((current) => (current ? updater(current) : current));
@@ -234,6 +241,32 @@ export function ChatPage() {
             }
           : current,
       );
+    } else if (event.event === 'reset') {
+      setStream((current) => (current ? { ...current, content: '' } : current));
+    } else if (event.event === 'tool') {
+      const id = String(data.id ?? '');
+      const phase = String(data.phase ?? '');
+      setStream((current) => {
+        if (!current) return current;
+        const steps = [...current.steps];
+        const index = steps.findIndex((step) => step.id === id);
+        const next = {
+          id,
+          name: String(data.name ?? ''),
+          summary: String(data.summary ?? ''),
+          ok: phase === 'end' ? Boolean(data.ok) : undefined,
+          preview: typeof data.preview === 'string' ? data.preview : undefined,
+          href: typeof data.href === 'string' ? data.href : undefined,
+        };
+        if (index >= 0) steps[index] = { ...steps[index], ...next };
+        else steps.push(next);
+        const incoming = Array.isArray(data.sources) ? (data.sources as ChatStreamState['sources']) : [];
+        const sources = [...current.sources];
+        for (const source of incoming) {
+          if (source?.url && !sources.some((item) => item.url === source.url)) sources.push(source);
+        }
+        return { ...current, steps, sources };
+      });
     } else if (event.event === 'delta') {
       const chunk = String(data.content ?? '');
       if (chunk) setStream((current) => (current ? { ...current, content: current.content + chunk } : current));
@@ -264,7 +297,7 @@ export function ChatPage() {
     nearBottom.current = true;
     setSidebarOpen(false);
     setBusy(true);
-    setStream({ role: 'assistant', content: '', model: null, task: null, confidence: null, warnings: [] });
+    setStream({ role: 'assistant', content: '', model: null, task: null, confidence: null, warnings: [], steps: [], sources: [] });
     return controller;
   };
 
@@ -304,6 +337,8 @@ export function ChatPage() {
       task: null,
       confidence: null,
       warnings: [],
+      steps: [],
+      sources: [],
     });
 
     let target = sessionRef.current;
@@ -403,7 +438,7 @@ export function ChatPage() {
     setSessionError(null);
     setSidebarOpen(false);
     setDraft('');
-    setRouting({ mode: 'auto', modelId: null, temperature: 0.7, personaId: null });
+    setRouting({ mode: 'auto', modelId: null, temperature: 0.7, personaId: null, agent: true });
     navigate('/chat');
   }, [navigate]);
 
@@ -429,11 +464,12 @@ export function ChatPage() {
         modelId: routing.modelId,
         temperature: routing.temperature,
         personaId: routing.personaId,
+        agent: routing.agent && agentAvailable,
       };
       void api(`/api/chat/sessions/${sessionId}`, { method: 'PATCH', body: JSON.stringify({ routing: body }) }).catch(() => undefined);
     }, 400);
     return () => window.clearTimeout(handle);
-  }, [routing, session?.id]);
+  }, [routing, session?.id, agentAvailable]);
 
   const removeSession = async (sessionId: string) => {
     try {
@@ -686,6 +722,7 @@ export function ChatPage() {
             routing={routing}
             onRoutingChange={setRouting}
             personas={user?.personas ?? []}
+            agentAvailable={agentAvailable}
           />
           <div className="composer-under">
             <span>Модель выбирается автоматически · ключи провайдеров не попадают в браузер</span>

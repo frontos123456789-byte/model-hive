@@ -57,6 +57,7 @@ export interface ChatRequestOptions {
   preference?: 'auto' | 'fast' | 'smart' | 'code';
   modelId?: string | null;
   personaId?: string | null;
+  agent?: boolean;
 }
 
 function chatPayload(content: string, options?: ChatRequestOptions): string {
@@ -66,6 +67,7 @@ function chatPayload(content: string, options?: ChatRequestOptions): string {
     preference: options?.modelId ? undefined : options?.preference,
     modelId: options?.modelId || undefined,
     personaId: options?.personaId ?? null,
+    agent: options?.agent,
   });
 }
 
