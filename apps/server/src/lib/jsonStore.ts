@@ -44,15 +44,21 @@ export class JsonStore<T> {
     return structuredClone(this.data);
   }
 
+  /**
+   * Applies one change and writes it to disk. A failing mutator or write is
+   * reported only to the caller of that change: the in-memory data stays as it
+   * was before it, and the queue keeps serving later reads and writes.
+   */
   async mutate(mutator: (draft: T) => T | void): Promise<T> {
     await this.init();
-    this.queue = this.queue.then(async () => {
+    const task = this.queue.then(async () => {
       const draft = structuredClone(this.data);
-      const result = mutator(draft);
-      this.data = result ?? draft;
-      await this.write(this.data);
+      const next = mutator(draft) ?? draft;
+      await this.write(next);
+      this.data = next;
     });
-    await this.queue;
+    this.queue = task.catch(() => undefined);
+    await task;
     return structuredClone(this.data);
   }
 }

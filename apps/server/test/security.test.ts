@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { googleSignInDecision, parseAllowedEmails } from '../src/auth/allowlist.js';
 import { RateLimiter } from '../src/http/rateLimit.js';
-import { createSessionToken, getCurrentUser } from '../src/auth/session.js';
+import { createSessionToken, getCurrentUser, signSession, type SessionPayload } from '../src/auth/session.js';
 import type { ProfileRepository } from '../src/repositories/profiles.js';
 import type { FastifyRequest } from 'fastify';
 
@@ -68,9 +68,12 @@ describe('RateLimiter', () => {
 describe('existing sessions follow ALLOWED_EMAILS', () => {
   const secret = 's'.repeat(40);
   const profiles = {
-    findById: async (id: string) => (id === 'u1' ? { id: 'u1', email: 'old-friend@example.com' } : null),
+    findById: async (id: string) =>
+      id === 'u1'
+        ? { id: 'u1', email: 'old-friend@example.com', sessions: [{ id: 'sid1', expiresAt: Date.now() + 60_000 }] }
+        : null,
   } as unknown as ProfileRepository;
-  const request = { cookies: { mh_session: createSessionToken('u1', secret) } } as unknown as FastifyRequest;
+  const request = { cookies: { mh_session: createSessionToken('u1', secret, 'sid1') } } as unknown as FastifyRequest;
 
   it('logs out an account whose email was removed from the list', async () => {
     const stillAllowed = await getCurrentUser(request, profiles, secret, {
@@ -83,6 +86,27 @@ describe('existing sessions follow ALLOWED_EMAILS', () => {
       isProduction: true,
     });
     expect(removed).toBeNull();
+  });
+
+  it('rejects a validly signed cookie whose session is not on record', async () => {
+    const revoked = { cookies: { mh_session: createSessionToken('u1', secret, 'gone') } } as unknown as FastifyRequest;
+    expect(await getCurrentUser(revoked, profiles, secret)).toBeNull();
+  });
+
+  it('rejects old cookies without a session id', async () => {
+    const legacy = { cookies: { mh_session: signSession({ userId: 'u1', exp: Date.now() + 60_000 } as SessionPayload, secret) } };
+    expect(await getCurrentUser(legacy as unknown as FastifyRequest, profiles, secret)).toBeNull();
+  });
+});
+
+describe('static preview CSP', () => {
+  it('sandboxes the document even when opened outside the iframe', async () => {
+    // Imported lazily: the module reads env at import time, after beforeAll sets it.
+    const { previewCsp } = await import('../src/preview/routes.js');
+    const csp = previewCsp('localhost:8787');
+    expect(csp.split('; ')[0]).toBe('sandbox allow-scripts');
+    expect(csp).not.toMatch(/allow-same-origin/);
+    expect(csp).toContain("connect-src 'none'");
   });
 });
 
@@ -176,6 +200,39 @@ describe('CSRF Origin check on mutating /api requests', () => {
     const cookie = await devLogin();
     const response = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie } });
     expect(response.statusCode).toBe(200);
+  });
+});
+
+describe('server-side session revocation', () => {
+  it('logout makes the same cookie stop working', async () => {
+    const cookie = await devLogin();
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie } })).statusCode).toBe(200);
+    const logout = await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie, origin: ORIGIN } });
+    expect(logout.statusCode).toBe(200);
+    // A copy of the cookie kept after logout is rejected.
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie } })).statusCode).toBe(401);
+  });
+
+  it('logout on one device keeps the others signed in', async () => {
+    const first = await devLogin();
+    const second = await devLogin();
+    await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie: first, origin: ORIGIN } });
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: second } })).statusCode).toBe(200);
+  });
+
+  it('logout-all signs out every device', async () => {
+    const first = await devLogin();
+    const second = await devLogin();
+    const response = await app.inject({ method: 'POST', url: '/api/auth/logout-all', headers: { cookie: first, origin: ORIGIN } });
+    expect(response.statusCode).toBe(200);
+    for (const cookie of [first, second]) {
+      expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie } })).statusCode).toBe(401);
+    }
+  });
+
+  it('logout-all needs a valid session', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/auth/logout-all', headers: { origin: ORIGIN } });
+    expect(response.statusCode).toBe(401);
   });
 });
 

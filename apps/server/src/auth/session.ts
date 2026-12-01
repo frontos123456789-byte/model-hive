@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { UserProfile } from '../types.js';
 import { DEV_USER_EMAIL, type ProfileRepository } from '../repositories/profiles.js';
@@ -7,8 +7,10 @@ import { googleSignInDecision } from './allowlist.js';
 export const SESSION_COOKIE = 'mh_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-interface SessionPayload {
+export interface SessionPayload {
   userId: string;
+  /** Session id; must be present in the profile's `sessions` list to be accepted. */
+  sid: string;
   exp: number;
 }
 
@@ -31,6 +33,7 @@ export function verifySession(token: string, secret: string): SessionPayload | n
   if (left.length !== right.length || !timingSafeEqual(left, right)) return null;
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SessionPayload;
+    if (typeof payload.sid !== 'string' || !payload.sid) return null;
     if (payload.exp < Date.now()) return null;
     return payload;
   } catch {
@@ -54,12 +57,32 @@ export function sessionCookieOptions(isProduction: boolean): {
   };
 }
 
-export function createSessionToken(userId: string, secret: string): string {
-  return signSession({ userId, exp: Date.now() + SESSION_TTL_MS }, secret);
+export function createSessionToken(userId: string, secret: string, sid: string, exp = Date.now() + SESSION_TTL_MS): string {
+  return signSession({ userId, sid, exp }, secret);
 }
 
-export function setSessionCookie(reply: FastifyReply, userId: string, secret: string, isProduction: boolean): void {
-  reply.setCookie(SESSION_COOKIE, createSessionToken(userId, secret), sessionCookieOptions(isProduction));
+/**
+ * Signs the user in on this device: records a new session id on the server
+ * and sets the cookie that carries it. Logging out removes that id, so the
+ * cookie stops working even if a copy of it was taken.
+ */
+export async function startSession(
+  reply: FastifyReply,
+  profiles: ProfileRepository,
+  userId: string,
+  secret: string,
+  isProduction: boolean,
+): Promise<void> {
+  const sid = randomBytes(18).toString('base64url');
+  const exp = Date.now() + SESSION_TTL_MS;
+  await profiles.addSession(userId, sid, exp);
+  reply.setCookie(SESSION_COOKIE, createSessionToken(userId, secret, sid, exp), sessionCookieOptions(isProduction));
+}
+
+/** The verified cookie payload, without checking that the session is still active. */
+export function readSession(request: FastifyRequest, secret: string): SessionPayload | null {
+  const token = request.cookies[SESSION_COOKIE];
+  return token ? verifySession(token, secret) : null;
 }
 
 export function clearSessionCookie(reply: FastifyReply): void {
@@ -78,12 +101,14 @@ export async function getCurrentUser(
   secret: string,
   rules: SessionAccessRules = {},
 ): Promise<UserProfile | null> {
-  const token = request.cookies[SESSION_COOKIE];
-  if (!token) return null;
-  const payload = verifySession(token, secret);
+  const payload = readSession(request, secret);
   if (!payload) return null;
   const profile = await profiles.findById(payload.userId);
   if (!profile) return null;
+  // Signed cookies alone are not enough: the session must still be on record,
+  // so logout (or "log out everywhere") revokes it immediately.
+  const now = Date.now();
+  if (!profile.sessions?.some((session) => session.id === payload.sid && session.expiresAt > now)) return null;
   // Sessions are valid for 30 days, so the allowlist is re-checked on every
   // request: removing an email from ALLOWED_EMAILS logs that account out.
   if (rules.allowedEmails) {

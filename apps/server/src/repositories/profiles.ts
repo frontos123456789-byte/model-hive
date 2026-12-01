@@ -6,6 +6,9 @@ import type { AuthUser, McpBinding, UserProfile } from '../types.js';
 /** Local-only account used by the dev login (never available in production). */
 export const DEV_USER_EMAIL = 'dev@modelhive.local';
 
+/** Signed-in devices kept per account; the oldest is signed out when a new one exceeds it. */
+const MAX_SESSIONS = 20;
+
 interface ProfilesDocument {
   profiles: UserProfile[];
 }
@@ -110,6 +113,33 @@ export class ProfileRepository {
     });
     if (!result) throw new Error('Профиль не найден');
     return result;
+  }
+
+  /** Records a new signed-in device. Expired entries are dropped; at most MAX_SESSIONS are kept. */
+  async addSession(userId: string, sessionId: string, expiresAt: number): Promise<void> {
+    await this.store.mutate((document) => {
+      const profile = document.profiles.find((entry) => entry.id === userId);
+      if (!profile) return;
+      const now = Date.now();
+      const live = (profile.sessions ?? []).filter((session) => session.expiresAt > now);
+      live.push({ id: sessionId, expiresAt });
+      profile.sessions = live.slice(-MAX_SESSIONS);
+    });
+  }
+
+  async removeSession(userId: string, sessionId: string): Promise<void> {
+    await this.store.mutate((document) => {
+      const profile = document.profiles.find((entry) => entry.id === userId);
+      if (!profile?.sessions) return;
+      profile.sessions = profile.sessions.filter((session) => session.id !== sessionId);
+    });
+  }
+
+  async removeAllSessions(userId: string): Promise<void> {
+    await this.store.mutate((document) => {
+      const profile = document.profiles.find((entry) => entry.id === userId);
+      if (profile) profile.sessions = [];
+    });
   }
 
   async updateTheme(userId: string, theme: UserProfile['theme']): Promise<void> {

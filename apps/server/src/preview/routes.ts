@@ -28,9 +28,13 @@ const MIME: Record<string, string> = {
   '.md': 'text/markdown; charset=utf-8',
 };
 
-function previewCsp(host: string): string {
+export function previewCsp(host: string): string {
   const origins = [...new Set([`http://${host}`, `https://${host}`, config.appUrl, config.webOrigin])].join(' ');
   return [
+    // Same flags as the <iframe sandbox="allow-scripts"> in the UI, enforced by
+    // the response itself: a preview URL opened directly in a tab still runs
+    // in an opaque origin and cannot act as the app's origin.
+    'sandbox allow-scripts',
     "default-src 'none'",
     `script-src 'unsafe-inline' 'unsafe-eval' 'self' ${origins}`,
     `style-src 'unsafe-inline' 'self' ${origins}`,

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { config } from '../env.js';
 import type { ProfileRepository } from '../repositories/profiles.js';
 import type { UserProfile } from '../types.js';
-import { clearSessionCookie, getCurrentUser, setSessionCookie } from './session.js';
+import { clearSessionCookie, getCurrentUser, readSession, startSession } from './session.js';
 import { googleSignInDecision } from './allowlist.js';
 
 interface OAuthState {
@@ -133,7 +133,7 @@ export function registerAuthRoutes(app: FastifyInstance, profiles: ProfileReposi
         name: info.name ?? info.email.split('@')[0] ?? 'Pilot',
         avatarUrl: info.picture ?? null,
       });
-      setSessionCookie(reply, profile.id, config.sessionSecret, config.isProduction);
+      await startSession(reply, profiles, profile.id, config.sessionSecret, config.isProduction);
       return reply.redirect(`${frontendBase()}/chat`);
     } catch (error) {
       request.log.error({ error }, 'Google OAuth callback failed');
@@ -146,7 +146,7 @@ export function registerAuthRoutes(app: FastifyInstance, profiles: ProfileReposi
       return reply.code(403).send({ error: { code: 'DEV_AUTH_DISABLED', message: 'Dev-вход выключен' } });
     }
     const profile = await profiles.createDevUser();
-    setSessionCookie(reply, profile.id, config.sessionSecret, config.isProduction);
+    await startSession(reply, profiles, profile.id, config.sessionSecret, config.isProduction);
     return { user: publicProfile(profile) };
   });
 
@@ -156,7 +156,19 @@ export function registerAuthRoutes(app: FastifyInstance, profiles: ProfileReposi
     return { user: publicProfile(user) };
   });
 
-  app.post('/api/auth/logout', async (_request, reply) => {
+  // Revokes this device's session on the server, not just the cookie.
+  app.post('/api/auth/logout', async (request, reply) => {
+    const session = readSession(request, config.sessionSecret);
+    if (session) await profiles.removeSession(session.userId, session.sid);
+    clearSessionCookie(reply);
+    return { ok: true };
+  });
+
+  // Signs the account out on every device (e.g. after a lost laptop or leaked cookie).
+  app.post('/api/auth/logout-all', async (request, reply) => {
+    const user = await getCurrentUser(request, profiles, config.sessionSecret, config);
+    if (!user) return reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Нужен вход' } });
+    await profiles.removeAllSessions(user.id);
     clearSessionCookie(reply);
     return { ok: true };
   });

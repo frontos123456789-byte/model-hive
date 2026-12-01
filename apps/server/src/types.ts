@@ -88,8 +88,15 @@ export interface UserProfile {
   stylePrompt: string;
   theme: 'dark' | 'light';
   mcp: McpBinding[];
+  /** Server-side record of signed-in devices; a cookie whose id is not here is rejected. */
+  sessions?: UserSession[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface UserSession {
+  id: string;
+  expiresAt: number;
 }
 
 export interface McpBinding {
