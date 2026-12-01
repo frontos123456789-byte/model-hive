@@ -1,7 +1,7 @@
 # Example Fly.io config for the API (Option A). Any Docker host with a
 # persistent volume works the same way (Railway, Render paid disk, a VPS).
 # Secrets are set with `fly secrets set`, never in this file.
-app = "model-hive"
+app = "model-hive-api-2"
 primary_region = "fra"
 
 [build]
