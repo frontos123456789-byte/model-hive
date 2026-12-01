@@ -86,7 +86,9 @@ npm start
 | | URL |
 |---|---|
 | Веб (Vercel) | https://model-hive.vercel.app |
-| API (Fly.io, fra) | https://model-hive.fly.dev (`/api/health`) |
+| API (Fly.io, fra) | https://model-hive-api-2.fly.dev (`/api/health`) |
+
+С декабря 2026 API живёт в приложении `model-hive-api-2`: доступ к аккаунту Fly со старым приложением `model-hive` потерян. Данные старого тома (профили, чаты, проекты) не перенесены.
 | Репозиторий | https://github.com/frontos123456789-byte/model-hive (private) |
 
 Проверено на живом URL: health через rewrite, SPA-fallback, `401` без сессии, dev-вход `403`, cross-origin PATCH `403`, SSE через Vercel без буферизации (`/api/health/stream`: 5 событий с интервалом ~1000 мс, как и напрямую).
@@ -107,6 +109,7 @@ npm start
 ```bash
 fly launch --no-deploy --copy-config
 fly volumes create model_hive_data --size 1
+# Проще: .\scripts\set-fly-secrets.ps1 -NewSessionSecret (скрытый ввод, SESSION_SECRET генерируется сам)
 fly secrets set SESSION_SECRET=<64 hex> APP_URL=https://<vercel-url> WEB_ORIGIN=https://<vercel-url> \
   GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... OPENROUTER_API_KEY=... \
   ALLOWED_EMAILS=you@gmail.com
@@ -117,7 +120,7 @@ curl https://<api-host>/api/health
 
 ### Vercel
 
-1. `vercel.json` уже проксирует `/api/*` на `https://model-hive.fly.dev`. Менять нужно, только если API живёт на другом хосте: поправьте `destination` первого rewrite.
+1. `vercel.json` уже проксирует `/api/*` на `https://model-hive-api-2.fly.dev`. Менять нужно, только если API живёт на другом хосте: поправьте `destination` первого rewrite.
 2. Импортируйте репозиторий, Root Directory — корень репо (npm workspaces). Build/output/install уже заданы в `vercel.json`.
 3. Переменные окружения на Vercel **не нужны**: фронтенд не содержит ключей.
 4. Google OAuth redirect URI: `https://<vercel-url>/api/auth/google/callback`.

@@ -1,11 +1,20 @@
 # Prompts for production secrets with hidden input and sends them to Fly.io.
 # Values never appear on screen, in shell history or in this repository.
 # Leave a prompt empty to skip that secret.
-param([string]$App = 'model-hive')
+# -NewSessionSecret also generates a fresh random SESSION_SECRET (needed on a
+# new app; on an existing one it signs everybody out).
+param([string]$App = 'model-hive-api-2', [switch]$NewSessionSecret)
 
 $ErrorActionPreference = 'Stop'
 $names = @('ALLOWED_EMAILS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'OPENROUTER_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY', 'GOOGLE_AI_API_KEY', 'TAVILY_API_KEY', 'BRAVE_SEARCH_API_KEY')
 $lines = New-Object System.Collections.Generic.List[string]
+
+if ($NewSessionSecret) {
+  $bytes = New-Object byte[] 32
+  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+  $lines.Add('SESSION_SECRET=' + (($bytes | ForEach-Object { $_.ToString('x2') }) -join ''))
+  Write-Host 'SESSION_SECRET: generated (not shown).'
+}
 
 foreach ($name in $names) {
   $secure = Read-Host -AsSecureString "$name (Enter = skip)"
