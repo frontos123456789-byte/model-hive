@@ -2,6 +2,15 @@ import type { LlmMessage, ModelDefinition, ProviderId, ProviderStreamEvent } fro
 
 export type LlmPurpose = 'chat' | 'code' | 'review' | 'repair';
 
+export interface LlmToolSpec {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
 export interface LlmRequest {
   model: ModelDefinition;
   messages: LlmMessage[];
@@ -9,6 +18,7 @@ export interface LlmRequest {
   maxTokens: number;
   purpose: LlmPurpose;
   signal: AbortSignal;
+  tools?: LlmToolSpec[];
 }
 
 export interface ModelProvider {

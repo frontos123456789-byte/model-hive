@@ -9,33 +9,27 @@ import { PROVIDER_LABELS, TASK_LABELS } from '../models/catalog.js';
 import { CONNECTORS, getConnector } from '../mcp/registry.js';
 import type { FilesystemConnector } from '../mcp/filesystem.js';
 import type { McpBinding } from '../types.js';
+import { toPublicProfile } from '../repositories/profiles.js';
+import { toolCatalog } from '../agent/registry.js';
 
 const patchSchema = z.object({
   stylePrompt: z.string().max(4_000).optional(),
-  theme: z.enum(['dark', 'light']).optional(),
+  theme: z.enum(['dark', 'light', 'system']).optional(),
   name: z.string().min(1).max(80).optional(),
+  agent: z
+    .object({
+      tools: z.record(z.string(), z.boolean()),
+      maxSteps: z.number().int().min(1).max(40),
+    })
+    .optional(),
+});
+const personaSchema = z.object({
+  name: z.string().min(1).max(40),
+  prompt: z.string().min(1).max(4_000),
 });
 
-function publicProfile(profile: {
-  id: string;
-  email: string;
-  name: string;
-  avatarUrl: string | null;
-  stylePrompt: string;
-  theme: 'dark' | 'light';
-  mcp: McpBinding[];
-  createdAt: string;
-}) {
-  return {
-    id: profile.id,
-    email: profile.email,
-    name: profile.name,
-    avatarUrl: profile.avatarUrl,
-    stylePrompt: profile.stylePrompt,
-    theme: profile.theme,
-    mcp: profile.mcp,
-    createdAt: profile.createdAt,
-  };
+function publicProfile(profile: Parameters<typeof toPublicProfile>[0]) {
+  return toPublicProfile(profile);
 }
 
 export function registerSettingsRoutes(
@@ -60,6 +54,52 @@ export function registerSettingsRoutes(
     } catch (error) {
       return sendError(reply, 404, error instanceof Error ? error.message : 'Профиль не найден', 'NOT_FOUND');
     }
+  });
+
+  app.post('/api/profile/personas', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const parsed = personaSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return sendError(reply, 400, 'У персоны нужны имя и текст', 'VALIDATION');
+    if ((user.personas?.length ?? 0) >= 24) return sendError(reply, 409, 'Можно сохранить не больше 24 персон', 'LIMIT');
+    try {
+      const profile = await profiles.addPersona(user.id, parsed.data);
+      return reply.code(201).send({ user: publicProfile(profile) });
+    } catch (error) {
+      return sendError(reply, 400, error instanceof Error ? error.message : 'Не удалось сохранить', 'VALIDATION');
+    }
+  });
+
+  app.patch('/api/profile/personas/:id', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const { id } = request.params as { id: string };
+    const parsed = personaSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return sendError(reply, 400, 'У персоны нужны имя и текст', 'VALIDATION');
+    try {
+      const profile = await profiles.updatePersona(user.id, id, parsed.data);
+      return { user: publicProfile(profile) };
+    } catch (error) {
+      return sendError(reply, 404, error instanceof Error ? error.message : 'Персона не найдена', 'NOT_FOUND');
+    }
+  });
+
+  app.delete('/api/profile/personas/:id', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    const { id } = request.params as { id: string };
+    try {
+      const profile = await profiles.deletePersona(user.id, id);
+      return { user: publicProfile(profile) };
+    } catch (error) {
+      return sendError(reply, 404, error instanceof Error ? error.message : 'Персона не найдена', 'NOT_FOUND');
+    }
+  });
+
+  app.get('/api/agent/tools', async (request, reply) => {
+    const user = await requireUser(request, reply, profiles, config);
+    if (!user) return;
+    return { tools: toolCatalog(), agent: user.agent };
   });
 
   app.get('/api/models', async (request, reply) => {
@@ -89,7 +129,7 @@ export function registerSettingsRoutes(
         connected: bindings.get(connector.id)?.enabled ?? false,
         connectedAt: bindings.get(connector.id)?.connectedAt ?? null,
       })),
-      note: 'Встроенный filesystem-коннектор работает (read-only). Remote MCP-транспорт и tool-loop пока TODO.',
+      note: 'Встроенный filesystem-коннектор работает (read-only). Агент в чате вызывает свои инструменты. Remote MCP (браузер, GitHub, Notion) всё ещё в планах.',
     };
   });
 

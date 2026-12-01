@@ -24,6 +24,7 @@ import { registerSettingsRoutes } from './settings/routes.js';
 import { isSameOrigin } from './auth/session.js';
 import { openSse } from './lib/sse.js';
 import { RateLimiter, takeRateLimit } from './http/rateLimit.js';
+import { NoteRepository } from './agent/notes.js';
 
 export async function buildApp() {
   const app = Fastify({
@@ -55,7 +56,9 @@ export async function buildApp() {
   const profiles = new ProfileRepository(config.dataDir);
   const chats = new ChatRepository(config.dataDir);
   const codeRepo = new CodeProjectRepository(config.dataDir);
-  await Promise.all([profiles.init(), chats.init(), codeRepo.init()]);
+  const notes = new NoteRepository(config.dataDir);
+  await Promise.all([profiles.init(), chats.init(), codeRepo.init(), notes.init()]);
+  const toolLimiter = new RateLimiter(config.rateLimits.toolsPerMinute, 60_000);
 
   const workspace = new WorkspaceManager(config.dataDir);
   await workspace.init();
@@ -68,11 +71,11 @@ export async function buildApp() {
   });
   await sandbox.init();
   const hub = new CodeEventHub();
-  const director = new CodeDirector({ repo: codeRepo, router, workspace, sandbox, hub });
+  const director = new CodeDirector({ repo: codeRepo, router, workspace, sandbox, hub, notes, toolLimiter, profiles });
   const filesystem = new FilesystemConnector(config.dataDir);
 
   registerAuthRoutes(app, profiles);
-  registerChatRoutes(app, { profiles, chats, router });
+  registerChatRoutes(app, { profiles, chats, router, notes, toolLimiter });
   registerCodeRoutes(app, { profiles, codeRepo, director, hub, sandbox, workspace });
   registerPreviewRoutes(app, { profiles, codeRepo, workspace, sandbox, hub });
   registerSettingsRoutes(app, { profiles, router, sandbox, filesystem });
@@ -81,7 +84,10 @@ export async function buildApp() {
   // it only says whether the API is up and whether any model can answer.
   // Details (env, sandbox, auth setup) are not exposed to anonymous visitors.
   const healthLimiter = new RateLimiter(config.rateLimits.healthPerMinute, 60_000);
-  app.addHook('onClose', async () => healthLimiter.stop());
+  app.addHook('onClose', async () => {
+    healthLimiter.stop();
+    toolLimiter.stop();
+  });
 
   app.get('/api/health', async (request, reply) => {
     if (!takeRateLimit(reply, healthLimiter, `ip:${request.ip}`, 'Слишком много запросов.')) return;

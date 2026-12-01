@@ -47,10 +47,21 @@ import type { ModelRouter } from '../routing/router.js';
 import { AllModelsFailedError } from '../routing/router.js';
 import { isAbortError } from '../providers/errors.js';
 import { BundleStreamTracker, extractJsonValue, parseBundle, type GeneratedBundle, type LiveFile } from './parser.js';
-import { buildGenerationMessages, buildRepairMessages, buildReviewMessages } from './prompts.js';
+import { buildGenerationMessages, buildReviewMessages } from './prompts.js';
 import { scoreBranch, validateSyntax } from './validator.js';
 import type { WorkspaceManager } from './workspace.js';
 import type { SandboxManager } from './sandbox.js';
+import { config } from '../env.js';
+import type { ProfileRepository } from '../repositories/profiles.js';
+import type { RateLimiter } from '../http/rateLimit.js';
+import type { NoteRepository } from '../agent/notes.js';
+import { normalizeAgent } from '../agent/prefs.js';
+import { CODE_AGENT_SYSTEM } from '../agent/prompts.js';
+import { runAgentLoop } from '../agent/loop.js';
+import { toolsFor } from '../agent/registry.js';
+import { bundleFromAgent } from './materialize.js';
+import { MODEL_CATALOG } from '../models/catalog.js';
+import { assignCodePlan } from '../orchestrator/run.js';
 
 const MAX_ACTIVITY = 40;
 
@@ -91,6 +102,9 @@ export class CodeDirector {
   private readonly workspace: WorkspaceManager;
   private readonly sandbox: SandboxManager;
   private readonly hub: CodeEventHub;
+  private readonly notes: NoteRepository;
+  private readonly toolLimiter: RateLimiter;
+  private readonly profiles: ProfileRepository;
   private readonly controllers = new Map<string, AbortController>();
   private readonly drafts = new Map<string, Map<string, LiveFile[]>>();
 
@@ -100,18 +114,32 @@ export class CodeDirector {
     workspace: WorkspaceManager;
     sandbox: SandboxManager;
     hub: CodeEventHub;
+    notes: NoteRepository;
+    toolLimiter: RateLimiter;
+    profiles: ProfileRepository;
   }) {
     this.repo = deps.repo;
     this.router = deps.router;
     this.workspace = deps.workspace;
     this.sandbox = deps.sandbox;
     this.hub = deps.hub;
+    this.notes = deps.notes;
+    this.toolLimiter = deps.toolLimiter;
+    this.profiles = deps.profiles;
   }
 
   async create(userId: string, brief: string, mode: 'crew' | 'team' | 'arena' = 'crew'): Promise<CodeProject> {
     const selectionStarted = performance.now();
     const classification = this.router.classify(brief);
-    const team = this.router.selectTeam('code', mode === 'crew' ? 4 : 3, { estimatedTokens: classification.estimatedTokens });
+    const seats = mode === 'crew' ? 4 : 3;
+    const toolTeam = this.router.selectTeam('code', seats, {
+      estimatedTokens: classification.estimatedTokens,
+      requireTools: true,
+    });
+    const team =
+      toolTeam.length >= 2
+        ? toolTeam
+        : this.router.selectTeam('code', seats, { estimatedTokens: classification.estimatedTokens });
     if (team.length < 2) {
       throw new Error(
         'Для Code Mode нужны минимум 2 доступные модели. Добавьте второй провайдер/ключ или включите MOCK_PROVIDER.',
@@ -136,12 +164,7 @@ export class CodeDirector {
       crew: null,
       teamResultBranchId: null,
       status: 'planning',
-      phase:
-        mode === 'crew'
-          ? 'Агенты собираются в песочнице'
-          : mode === 'team'
-            ? 'Агенты подключаются к общей зоне'
-            : 'Режиссёр собирает команду',
+      phase: 'Агенты сами решают, как собрать проект',
       task: classification.task,
       classificationConfidence: classification.confidence,
       selectedBranchId: null,
@@ -170,11 +193,9 @@ export class CodeDirector {
     });
 
     setImmediate(() => {
-      void (mode === 'crew'
-        ? this.runCrew(project, team, reviewer, controller)
-        : mode === 'team'
-          ? this.runTeam(project, team, reviewer, controller)
-          : this.run(project, team, reviewer, controller));
+      // Crew and team no longer follow a fixed role or section script.
+      // Every mode is the same autonomous loop; preview and compare still read branch files.
+      void this.run(project, team, reviewer, controller);
     });
 
     return project;
@@ -191,6 +212,126 @@ export class CodeDirector {
 
   isRunning(projectId: string): boolean {
     return this.controllers.has(projectId);
+  }
+
+  /** Revise the finished project in place instead of opening a new arena. */
+  async followUp(userId: string, projectId: string, instruction: string): Promise<CodeProject> {
+    const existing = await this.repo.get(userId, projectId);
+    if (!existing) throw new Error('Проект не найден');
+    if (this.isRunning(projectId)) throw new Error('Проект ещё выполняется');
+    const target = this.revisionTarget(existing);
+    if (!target) throw new Error('Нет готовых файлов для доработки');
+
+    const note = instruction.trim().slice(0, 4_000);
+    const controller = new AbortController();
+    this.controllers.set(projectId, controller);
+    await this.repo.mutateProject(userId, projectId, (draft) => {
+      draft.status = 'generating';
+      draft.phase = 'Дорабатываем по замечанию';
+      draft.error = null;
+      const addition = `\n\nДоработка: ${note}`;
+      draft.brief = `${draft.brief}${addition}`.slice(0, 20_000);
+      draft.updatedAt = now();
+    });
+    const project = await this.repo.get(userId, projectId);
+    if (!project) {
+      this.controllers.delete(projectId);
+      throw new Error('Проект не найден');
+    }
+    this.hub.publish(projectId, 'project.status', { status: project.status, phase: project.phase });
+    setImmediate(() => {
+      void this.runFollowUp(userId, projectId, target.id, note, controller);
+    });
+    return project;
+  }
+
+  private revisionTarget(project: CodeProject): Branch | null {
+    const withFiles = (id: string | null | undefined) =>
+      project.branches.find((branch) => branch.id === id && branch.files.length > 0) ?? null;
+    return (
+      withFiles(project.selectedBranchId) ??
+      withFiles(project.teamResultBranchId) ??
+      [...project.branches].reverse().find((branch) => branch.files.length > 0) ??
+      null
+    );
+  }
+
+  private async runFollowUp(
+    userId: string,
+    projectId: string,
+    branchId: string,
+    instruction: string,
+    controller: AbortController,
+  ): Promise<void> {
+    try {
+      const project = await this.repo.get(userId, projectId);
+      const branch = project?.branches.find((entry) => entry.id === branchId);
+      if (!project || !branch) return;
+      if (controller.signal.aborted) return;
+      branch.status = 'writing';
+      branch.detail = 'доработка по замечанию';
+      branch.error = null;
+      this.publishStatus(branch);
+      const generated = await this.driveAgent(
+        project,
+        branch,
+        controller.signal,
+        `Задача:\n${project.brief}\n\nНовое замечание:\n${instruction}\n\nИзмени проект так, как считаешь нужным.`,
+        'доработка по замечанию',
+      );
+      if (controller.signal.aborted) return;
+      const parsed = bundleFromAgent(generated);
+      if (!parsed.ok) {
+        branch.status = 'failed';
+        branch.error = parsed.error;
+        branch.detail = 'доработка не применилась';
+        project.status = 'failed';
+        project.phase = 'Не удалось применить доработку';
+        project.error = parsed.error;
+        project.updatedAt = now();
+        this.publishStatus(branch);
+        await this.repo.replace(project);
+        this.hub.publish(project.id, 'project', { project });
+        return;
+      }
+      await this.applyBundle(project, branch, parsed.bundle);
+      branch.status = 'selected';
+      branch.detail = 'доработка применена';
+      branch.score = Math.max(branch.score, 1);
+      project.selectedBranchId = branch.id;
+      project.status = 'done';
+      project.phase = 'Доработка применена';
+      project.error = null;
+      project.totalOutputTokens += generated.outputTokens;
+      project.updatedAt = now();
+      for (const entry of project.branches) {
+        if (entry.id === branch.id) continue;
+        if (entry.status === 'selected') entry.status = 'ready';
+      }
+      await this.repo.replace(project);
+      this.hub.publish(project.id, 'branch.complete', { branch });
+      this.hub.publish(project.id, 'project', { project });
+      this.hub.publish(project.id, 'project.status', { status: project.status, phase: project.phase });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const message = error instanceof Error ? error.message : 'Не удалось доработать проект';
+      const project = await this.repo.get(userId, projectId);
+      if (!project) return;
+      project.status = 'failed';
+      project.phase = 'Доработка остановилась';
+      project.error = message;
+      project.updatedAt = now();
+      const branch = project.branches.find((entry) => entry.id === branchId);
+      if (branch) {
+        branch.status = 'failed';
+        branch.error = message;
+        this.publishStatus(branch);
+      }
+      await this.repo.replace(project);
+      this.hub.publish(project.id, 'project', { project });
+    } finally {
+      if (this.controllers.get(projectId) === controller) this.controllers.delete(projectId);
+    }
   }
 
   /** Up-to-date streamed drafts per branch (the stored project may lag behind). */
@@ -290,15 +431,45 @@ export class CodeDirector {
   ): Promise<void> {
     try {
       project.status = 'generating';
-      project.phase = `${team.length} модели пишут в изолированных ветках`;
+      project.phase = 'Оркестратор решает, кто что пишет';
       this.hub.publish(project.id, 'project.status', { status: project.status, phase: project.phase });
       await this.persist(project);
+
+      let assigned = new Map<string, { title: string; brief: string; modelId: string }>();
+      try {
+        assigned = await assignCodePlan(this.router, MODEL_CATALOG, project.brief, team, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted || isAbortError(error)) throw error;
+      }
+      if (assigned.size > 0) {
+        this.phase(project, `Оркестратор раздал ${assigned.size} задачи`);
+        this.hub.publish(project.id, 'plan', {
+          steps: [...assigned.entries()].map(([branchId, task]) => ({ branchId, title: task.title })),
+        });
+      }
 
       let completed = 0;
       await Promise.all(
         project.branches.map(async (branch) => {
           branch.projectId = project.id;
-          await this.runBranch(project, branch, reviewer, controller);
+          const task = assigned.get(branch.id);
+          if (assigned.size > 0 && !task) {
+            branch.status = 'failed';
+            branch.detail = 'оркестратор не выбрал эту ветку';
+            branch.error = null;
+            this.publishStatus(branch);
+            return;
+          }
+          if (task) {
+            const model = team.find((entry) => entry.id === task.modelId);
+            if (model) {
+              branch.modelId = model.id;
+              branch.modelLabel = model.label;
+              branch.modelColor = model.color;
+            }
+            this.record(branch, 'plan', task.title, 'info');
+          }
+          await this.runBranch(project, branch, reviewer, controller, task?.brief);
           completed += 1;
           project.totalOutputTokens = project.branches.reduce((sum, entry) => sum + entry.usage.outputTokens, 0);
           if (!controller.signal.aborted) {
@@ -913,20 +1084,15 @@ export class CodeDirector {
     branch: Branch,
     reviewer: ModelPublic | null,
     controller: AbortController,
+    instruction?: string,
   ): Promise<void> {
     branch.projectId = project.id;
     branch.status = 'writing';
     branch.detail = 'подключается к модели';
     this.publishStatus(branch);
     try {
-      let raw = await this.streamBranch(
-        project,
-        branch,
-        buildGenerationMessages(project.brief, branch.modelLabel, 'assigned branch'),
-        controller.signal,
-        'пишет проект',
-      );
-      let parsed = parseBundle(raw);
+      let generated = await this.driveAgent(project, branch, controller.signal, instruction ?? project.brief, 'пишет проект');
+      let parsed = bundleFromAgent(generated);
       const parseProblems: string[] = [];
       if (!parsed.ok) {
         parseProblems.push(`невалидный формат бандла: ${parsed.error}`);
@@ -938,15 +1104,15 @@ export class CodeDirector {
         branch.status = 'repairing';
         branch.detail = 'исправляет формат ответа';
         this.publishStatus(branch);
-        this.record(branch, 'repair', 'Перегенерирую бандл после ошибки формата', 'warn');
-        raw = await this.streamBranch(
+        this.record(branch, 'repair', 'Агент пробует ещё раз после ошибки формата', 'warn');
+        generated = await this.driveAgent(
           project,
           branch,
-          buildRepairMessages(project.brief, branch, parseProblems, branch.modelLabel),
           controller.signal,
+          `Задача:\n${project.brief}\n\nСейчас в проекте проблемы:\n${parseProblems.map((item) => `- ${item}`).join('\n')}\n\nПочини так, как считаешь нужным.`,
           'исправляет ответ',
         );
-        parsed = parseBundle(raw);
+        parsed = bundleFromAgent(generated);
       }
       if (!parsed.ok) throw new Error(parsed.error);
 
@@ -976,14 +1142,14 @@ export class CodeDirector {
           problems.length ? `Доработка: ${problems[0]?.slice(0, 120)}` : 'Доработка после ревью',
           'warn',
         );
-        raw = await this.streamBranch(
+        generated = await this.driveAgent(
           project,
           branch,
-          buildRepairMessages(project.brief, branch, problems, branch.modelLabel),
           controller.signal,
+          `Задача:\n${project.brief}\n\nПосле проверки осталось:\n${problems.map((item) => `- ${item}`).join('\n')}\n\nПочини проект так, как считаешь нужным.`,
           'исправляет баги',
         );
-        const reparsed = parseBundle(raw);
+        const reparsed = bundleFromAgent(generated);
         if (!reparsed.ok) throw new Error(`Повторная генерация не прошла парсинг: ${reparsed.error}`);
         await this.applyBundle(project, branch, reparsed.bundle);
         validation = await this.validate(project, branch, controller.signal);
@@ -1027,6 +1193,137 @@ export class CodeDirector {
       this.hub.publish(project.id, 'branch.complete', { branch });
       this.record(branch, 'failed', branch.detail, 'error');
     }
+  }
+
+  /**
+   * One autonomous pass: the model plans, calls tools and writes files.
+   * Text that looks like the old JSON bundle is still tracked for the live preview.
+   */
+  private async driveAgent(
+    project: CodeProject,
+    branch: Branch,
+    signal: AbortSignal,
+    instruction: string,
+    label: string,
+  ): Promise<{ text: string; files: Map<string, string>; touched: boolean; outputTokens: number; inputTokens: number }> {
+    const profile = await this.profiles.findById(project.userId);
+    const prefs = normalizeAgent(profile?.agent);
+    const files = new Map(branch.files.map((file) => [file.path, file.content]));
+    const projectTools = {
+      projectId: project.id,
+      branchId: branch.id,
+      workspace: this.workspace,
+      files,
+      touched: false,
+    };
+    const tracker = new BundleStreamTracker();
+    let text = '';
+    let outputTokens = 0;
+    let inputTokens = 0;
+    let lastPublish = 0;
+    const sent = new Map<string, number>();
+    const publishLive = () => {
+      const live = tracker.liveFiles();
+      branch.liveFiles = live;
+      this.setDraft(project.id, branch.id, live);
+      for (const file of live) {
+        const previous = sent.get(file.path) ?? 0;
+        const offset = file.content.length >= previous ? previous : 0;
+        this.hub.publish(project.id, 'branch.live', {
+          branchId: branch.id,
+          path: file.path,
+          offset,
+          text: file.content.slice(offset),
+          complete: file.complete,
+          activeFile: branch.activeFile,
+          activeLine: branch.activeLine,
+        });
+        sent.set(file.path, file.content.length);
+      }
+    };
+    branch.status = branch.status === 'repairing' ? 'repairing' : 'writing';
+    branch.detail = label;
+    this.publishStatus(branch);
+    this.record(branch, 'write', `Начала ${label}`, 'info');
+    const names = [...files.keys()];
+    const userText = names.length ? `${instruction}\n\nУже есть файлы: ${names.join(', ')}.` : instruction;
+
+    for await (const event of runAgentLoop({
+      router: this.router,
+      messages: [
+        { role: 'system', content: CODE_AGENT_SYSTEM },
+        { role: 'user', content: userText },
+      ],
+      tools: toolsFor('code', prefs.tools),
+      context: {
+        userId: project.userId,
+        signal,
+        notes: this.notes,
+        limiter: this.toolLimiter,
+        project: projectTools,
+      },
+      signal,
+      maxSteps: prefs.maxSteps,
+      timeBudgetMs: config.agent.codeTimeBudgetMs,
+      temperature: 0.4,
+      maxTokens: 8_192,
+      purpose: 'code',
+      preferredModelId: branch.modelId,
+      requireTools: true,
+    })) {
+      if (event.type === 'route') {
+        branch.modelId = event.model.id;
+        branch.modelLabel = event.model.label;
+        branch.modelColor = event.model.color;
+        this.record(branch, event.attempt > 0 ? 'fallback' : 'connect', `${event.model.label} ведёт ветку`, event.attempt > 0 ? 'warn' : 'info');
+        this.publishStatus(branch);
+      } else if (event.type === 'warning') {
+        this.record(branch, 'quota', `${event.modelLabel}: ${event.message.slice(0, 160)}`, 'warn');
+      } else if (event.type === 'reset') {
+        text = '';
+        tracker.reset();
+        this.hub.publish(project.id, 'branch.live.reset', { branchId: branch.id });
+      } else if (event.type === 'delta') {
+        text += event.content;
+        const snapshot = tracker.append(event.content);
+        branch.tokens = snapshot.tokens;
+        branch.activeFile = snapshot.file;
+        branch.activeLine = snapshot.line;
+        branch.detail = snapshot.file ? `пишет ${snapshot.file}` : label;
+        if (Date.now() - lastPublish > 280) {
+          lastPublish = Date.now();
+          this.publishStatus(branch);
+          publishLive();
+        }
+      } else if (event.type === 'tool_start') {
+        branch.detail = event.summary;
+        this.record(branch, 'tool', event.summary, 'info');
+        this.publishStatus(branch);
+      } else if (event.type === 'tool_end') {
+        this.record(branch, 'tool', event.ok ? event.summary : `${event.summary}: не вышло`, event.ok ? 'success' : 'warn');
+        if (event.file) {
+          branch.activeFile = event.file.path;
+          this.hub.publish(project.id, 'branch.live', {
+            branchId: branch.id,
+            path: event.file.path,
+            offset: 0,
+            text: event.file.content,
+            complete: true,
+            activeFile: event.file.path,
+            activeLine: 1,
+          });
+        }
+      } else if (event.type === 'done') {
+        text = event.text || text;
+        outputTokens += event.usage.outputTokens;
+        inputTokens += event.usage.inputTokens;
+        publishLive();
+      }
+    }
+    branch.usage.outputTokens += outputTokens;
+    branch.usage.inputTokens += inputTokens;
+    if (!text.trim() && !projectTools.touched && files.size === 0) throw new Error('Модель вернула пустой ответ');
+    return { text, files, touched: projectTools.touched, outputTokens, inputTokens };
   }
 
   private async streamBranch(

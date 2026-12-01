@@ -2,6 +2,7 @@ import type { ModelDefinition, ProviderStreamEvent } from '../types.js';
 import type { LlmRequest, ModelProvider } from './types.js';
 
 const mockCodeDelayMs = Math.max(0, Number.parseInt(process.env.MOCK_CODE_DELAY_MS ?? '', 10) || 9);
+const mockChatDelayMs = Math.max(0, Number.parseInt(process.env.MOCK_CHAT_DELAY_MS ?? '', 10) || 13);
 
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -476,14 +477,120 @@ function buildCodeBundle(request: LlmRequest): string {
   });
 }
 
+function orchestraPlan(request: LlmRequest): string {
+  const system = systemText(request);
+  const ids = [...system.matchAll(/model:([a-z0-9-]+)/g)].map((match) => match[1]).filter((id): id is string => Boolean(id));
+  const pool = ids.length > 0 ? ids : ['demo-atelier', 'demo-sprinter', 'demo-critic'];
+  const question = latestUser(request.messages);
+  if (system.includes('context:code')) {
+    const workers = pool.slice(0, Math.min(3, pool.length));
+    return JSON.stringify({
+      strategy: 'team',
+      reason: 'Сборку делю сам: страница, оформление и поведение — отдельными работниками.',
+      steps: workers.map((modelId, index) => ({
+        id: ['page', 'look', 'motion'][index] ?? `part${index}`,
+        title: ['Страница', 'Оформление', 'Поведение'][index] ?? 'Часть',
+        kind: 'code',
+        modelId,
+        parallelGroup: 'build',
+        brief: `${['Собери разметку index.html', 'Собери styles.css', 'Собери app.js'][index] ?? 'Собери файл'} для задачи:\n${question.slice(0, 500)}`,
+        needsTools: false,
+      })),
+    });
+  }
+  const heavy = question.length > 80 || /сравни|разбер|архитектур|несколько|оркестр/i.test(question);
+  if (!heavy) {
+    return JSON.stringify({
+      strategy: 'direct',
+      reason: 'Вопрос короткий, хватит одной быстрой модели.',
+      steps: [{ id: 'answer', title: 'Ответить', kind: 'answer', modelId: pool[0] ?? null, parallelGroup: null, brief: question.slice(0, 500), needsTools: false }],
+    });
+  }
+  const a = pool[0] ?? null;
+  const b = pool[1] ?? a;
+  const c = pool[2] ?? b;
+  return JSON.stringify({
+    strategy: 'team',
+    reason: 'Вопрос составной: факты, второй взгляд и проверка, потом общий ответ.',
+    steps: [
+      { id: 'facts', title: 'Собрать факты', kind: 'research', modelId: a, parallelGroup: 'look', brief: `Собери главные факты по вопросу:\n${question.slice(0, 400)}`, needsTools: true },
+      { id: 'angle', title: 'Второй взгляд', kind: 'research', modelId: b, parallelGroup: 'look', brief: `Дай другой угол на тот же вопрос:\n${question.slice(0, 400)}`, needsTools: false },
+      { id: 'check', title: 'Проверить', kind: 'critique', modelId: c, parallelGroup: null, brief: 'Проверь черновики.', needsTools: false },
+      { id: 'join', title: 'Собрать ответ', kind: 'merge', modelId: a, parallelGroup: null, brief: 'Собери итоговый ответ.', needsTools: false },
+    ],
+  });
+}
+
+function wantsDemoAgent(request: LlmRequest): boolean {
+  return request.purpose === 'chat' && Boolean(request.tools?.length) && /демо-агент/i.test(latestUser(request.messages));
+}
+
 export class MockProvider implements ModelProvider {
   readonly id = 'mock' as const;
   readonly label = 'Local demo';
   readonly configured = true;
 
   async *stream(request: LlmRequest): AsyncGenerator<ProviderStreamEvent> {
+    // A local demo of the agent loop: one prompt asks for two real tools, then a normal answer.
+    if (wantsDemoAgent(request)) {
+      const toolTurns = request.messages.filter((message) => message.role === 'tool').length;
+      if (toolTurns === 0) {
+        yield { type: 'tool_delta', tool: { index: 0, id: 'demo-calc', name: 'calculator' } };
+        yield { type: 'tool_delta', tool: { index: 0, arguments: JSON.stringify({ expression: '12 * 8' }) } };
+        yield { type: 'usage', usage: { inputTokens: 24, outputTokens: 12 } };
+        yield { type: 'finish', finishReason: 'tool_calls' };
+        return;
+      }
+      if (toolTurns === 1) {
+        yield { type: 'tool_delta', tool: { index: 0, id: 'demo-time', name: 'current_time' } };
+        yield { type: 'tool_delta', tool: { index: 0, arguments: JSON.stringify({ timezone: 'Europe/Moscow' }) } };
+        yield { type: 'usage', usage: { inputTokens: 40, outputTokens: 10 } };
+        yield { type: 'finish', finishReason: 'tool_calls' };
+        return;
+      }
+    }
+
+    const system = systemText(request);
+    if (system.includes('ORCHESTRA_WORKER') && system.includes('needs-tools') && request.tools?.length && !request.messages.some((message) => message.role === 'tool')) {
+      yield { type: 'tool_delta', tool: { index: 0, id: 'orch-search', name: 'web_search' } };
+      yield { type: 'tool_delta', tool: { index: 0, arguments: JSON.stringify({ query: 'SSE vs WebSocket' }) } };
+      yield { type: 'usage', usage: { inputTokens: 30, outputTokens: 12 } };
+      yield { type: 'finish', finishReason: 'tool_calls' };
+      return;
+    }
+
+    const demoAnswer = `Посчитал и сверил время. Короткий пример на TypeScript:
+
+\`\`\`ts
+export function debounce<T extends (...args: never[]) => void>(fn: T, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (...args: Parameters<T>) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+\`\`\`
+
+12 × 8 = 96. Это локальный демо-ответ: инструменты отработали по-настоящему, текст собрал встроенный движок.`;
+
     let text: string;
-    if (request.purpose === 'code' || request.purpose === 'repair') {
+    if (system.includes('ORCHESTRA_PLAN')) {
+      text = orchestraPlan(request);
+    } else if (system.includes('ORCHESTRA_CRITIC')) {
+      text = JSON.stringify({ ok: true, summary: 'Черновики сходятся, явных дыр нет. Можно собирать ответ.' });
+    } else if (system.includes('ORCHESTRA_MERGE')) {
+      text = `Коротко: для живого ответа модели лучше держать один поток событий и отдельную панель источников.
+
+\`\`\`ts
+export function answer(plan: { steps: string[] }, sources: string[]) {
+  return { text: plan.steps.join('\\n'), sources };
+}
+\`\`\`
+
+Это собранный ответ оркестратора. Работники смотрели задачу с разных сторон, проверка не нашла противоречия.`;
+    } else if (wantsDemoAgent(request)) {
+      text = demoAnswer;
+    } else if (request.purpose === 'code' || request.purpose === 'repair') {
       text = buildCodeBundle(request);
     } else if (request.purpose === 'review') {
       text = systemText(request).includes('vertical sections')
@@ -501,7 +608,7 @@ export class MockProvider implements ModelProvider {
     let produced = 0;
     for (let offset = 0; offset < text.length; offset += chunkSize) {
       // MOCK_CODE_DELAY_MS slows the local demo stream down to watch live preview.
-      await sleep(request.purpose === 'code' ? mockCodeDelayMs : 13, request.signal);
+      await sleep(request.purpose === 'code' ? mockCodeDelayMs : mockChatDelayMs, request.signal);
       const content = text.slice(offset, offset + chunkSize);
       produced += content.length;
       yield { type: 'delta', content };

@@ -318,17 +318,17 @@
 
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 220px));
-  gap: 9px;
+  grid-template-columns: repeat(3, minmax(0, 220px));
+  gap: 12px;
 }
 
 .theme-card {
-  padding: 7px;
+  padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 16px;
   background: var(--panel);
   text-align: left;
-  transition: 0.15s ease;
+  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
 }
 
 .theme-card:hover {
@@ -351,13 +351,13 @@
 }
 
 .theme-preview--dark {
-  background: #080b09;
-  border: 1px solid #1e291f;
+  background: #0c0e14;
+  border: 1px solid #2a3142;
 }
 
 .theme-preview--light {
-  background: #f4f5ef;
-  border: 1px solid #dfe4d6;
+  background: #f6f3ec;
+  border: 1px solid #e4ddd0;
 }
 
 .theme-preview i {
@@ -368,7 +368,7 @@
 }
 
 .theme-preview--dark i {
-  background: #243024;
+  background: #283044;
 }
 .theme-preview--dark i:nth-child(2) {
   width: 65%;
@@ -379,11 +379,11 @@
 }
 
 .theme-preview--light i {
-  background: #d5dbc9;
+  background: #e7e0d2;
 }
 .theme-preview--light i:nth-child(2) {
   width: 65%;
-  background: #58770066;
+  background: #e0a20d66;
 }
 .theme-preview--light i:nth-child(3) {
   width: 28%;
@@ -971,4 +971,85 @@
     align-items: flex-start;
     gap: 7px;
   }
+}
+
+.persona-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.persona-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.persona-row p {
+  margin: 4px 0 0;
+  color: var(--text-soft);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.persona-row-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.persona-name {
+  width: 100%;
+  margin-bottom: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 8px 10px;
+}
+
+.agent-tools {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.agent-tool {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-tool input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+}
+
+.agent-tool span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-tool small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.agent-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.agent-steps input {
+  accent-color: var(--accent);
+  width: 100%;
 }

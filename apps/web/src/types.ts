@@ -1,6 +1,28 @@
 export type ProviderId = 'openrouter' | 'groq' | 'cerebras' | 'google' | 'mock';
 export type TaskKind = 'code' | 'chat' | 'reasoning' | 'long_context' | 'translation';
-export type Theme = 'dark' | 'light';
+export type Theme = 'dark' | 'light' | 'system';
+
+export interface Persona {
+  id: string;
+  name: string;
+  prompt: string;
+  createdAt: string;
+}
+
+export type ModelPreference = 'auto' | 'fast' | 'smart' | 'code';
+
+export interface AgentPreferences {
+  tools: Record<string, boolean>;
+  maxSteps: number;
+}
+
+export interface ChatRouting {
+  mode: ModelPreference | 'model';
+  modelId: string | null;
+  temperature: number;
+  personaId: string | null;
+  agent?: boolean;
+}
 
 export interface UserProfile {
   id: string;
@@ -9,6 +31,8 @@ export interface UserProfile {
   avatarUrl: string | null;
   stylePrompt: string;
   theme: Theme;
+  agent?: AgentPreferences;
+  personas: Persona[];
   mcp: McpBinding[];
   createdAt: string;
 }
@@ -40,6 +64,7 @@ export interface ModelPublic {
   speed: number;
   color: string;
   free: boolean;
+  tools?: boolean;
   demo?: boolean;
   providerConfigured: boolean;
   quota: {
@@ -54,6 +79,20 @@ export interface ModelPublic {
   cooldownUntil: string | null;
   lastError: string | null;
   lastUsedAt: string | null;
+}
+
+export interface AgentStepView {
+  id: string;
+  name: string;
+  summary: string;
+  ok?: boolean;
+  preview?: string;
+  href?: string;
+}
+
+export interface AgentSource {
+  title: string;
+  url: string;
 }
 
 export interface MessageRoute {
@@ -74,6 +113,13 @@ export interface ChatMessage {
   stopped?: boolean;
   error?: string;
   route?: MessageRoute;
+  agent?: { steps: AgentStepView[]; sources: AgentSource[] };
+  orchestra?: {
+    reason: string;
+    steps: PlanStepView[];
+    critic?: { ok: boolean; summary: string; modelLabel: string };
+    artifacts?: ArtifactView[];
+  };
 }
 
 export interface ChatSession {
@@ -83,6 +129,8 @@ export interface ChatSession {
   createdAt: string;
   updatedAt: string;
   messages: ChatMessage[];
+  pinned?: boolean;
+  routing?: ChatRouting;
 }
 
 export interface ChatSessionSummary {
@@ -92,6 +140,7 @@ export interface ChatSessionSummary {
   updatedAt: string;
   messageCount: number;
   lastSnippet: string;
+  pinned?: boolean;
 }
 
 export type BranchStatus =
@@ -331,6 +380,40 @@ export interface StreamRouteModel {
   contextWindow: number;
 }
 
+export interface PlanStepView {
+  id: string;
+  title: string;
+  kind: string;
+  status: string;
+  modelLabel?: string;
+  modelColor?: string;
+}
+
+export interface WorkerView {
+  stepId: string;
+  title: string;
+  modelLabel: string;
+  modelColor: string;
+  preview: string;
+  status: 'active' | 'done' | 'failed';
+  tools: AgentStepView[];
+}
+
+export interface ArtifactView {
+  id: string;
+  title: string;
+  language: string;
+  content: string;
+}
+
+export interface OrchestraViewData {
+  reason: string;
+  steps: PlanStepView[];
+  workers: WorkerView[];
+  critic?: { ok: boolean; summary: string; modelLabel: string };
+  artifacts: ArtifactView[];
+}
+
 export interface ChatStreamState {
   role: 'assistant';
   content: string;
@@ -338,6 +421,13 @@ export interface ChatStreamState {
   task: TaskKind | null;
   confidence: number | null;
   warnings: { modelLabel: string; message: string; status: number }[];
+  steps: AgentStepView[];
+  sources: AgentSource[];
+  plan: PlanStepView[];
+  planReason: string;
+  workers: WorkerView[];
+  artifacts: ArtifactView[];
+  critic?: { ok: boolean; summary: string; modelLabel: string };
   usage?: { inputTokens?: number; outputTokens?: number };
   error?: string;
   stopped?: boolean;

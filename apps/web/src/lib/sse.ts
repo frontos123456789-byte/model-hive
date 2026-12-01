@@ -52,19 +52,30 @@ export async function consumeSse(
   }
 }
 
-export async function streamChat(
-  sessionId: string,
-  content: string,
+export interface ChatRequestOptions {
+  temperature?: number;
+  preference?: 'auto' | 'fast' | 'smart' | 'code';
+  modelId?: string | null;
+  personaId?: string | null;
+  agent?: boolean;
+}
+
+function chatPayload(content: string, options?: ChatRequestOptions): string {
+  return JSON.stringify({
+    content,
+    temperature: options?.temperature,
+    preference: options?.modelId ? undefined : options?.preference,
+    modelId: options?.modelId || undefined,
+    personaId: options?.personaId ?? null,
+    agent: options?.agent,
+  });
+}
+
+async function readChatStream(
+  response: Response,
   signal: AbortSignal,
   onEvent: (event: SseEvent) => void,
 ): Promise<void> {
-  const response = await fetch(`/api/chat/sessions/${sessionId}/messages`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ content }),
-    signal,
-    credentials: 'same-origin',
-  });
   if (!response.ok) {
     let message = `Не удалось начать ответ (${response.status})`;
     try {
@@ -76,6 +87,66 @@ export async function streamChat(
     throw new Error(message);
   }
   await consumeSse(response, onEvent, signal);
+}
+
+export async function streamChat(
+  sessionId: string,
+  content: string,
+  signal: AbortSignal,
+  onEvent: (event: SseEvent) => void,
+  options?: ChatRequestOptions,
+): Promise<void> {
+  const response = await fetch(`/api/chat/sessions/${sessionId}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: chatPayload(content, options),
+    signal,
+    credentials: 'same-origin',
+  });
+  await readChatStream(response, signal, onEvent);
+}
+
+export async function streamRegenerate(
+  sessionId: string,
+  signal: AbortSignal,
+  onEvent: (event: SseEvent) => void,
+): Promise<void> {
+  const response = await fetch(`/api/chat/sessions/${sessionId}/regenerate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: '{}',
+    signal,
+    credentials: 'same-origin',
+  });
+  await readChatStream(response, signal, onEvent);
+}
+
+export async function steerChat(sessionId: string, instruction: string): Promise<void> {
+  const response = await fetch(`/api/chat/sessions/${sessionId}/steer`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ instruction }),
+    credentials: 'same-origin',
+  });
+  if (!response.ok) throw new Error('Не удалось отправить уточнение');
+}
+
+export async function streamEdit(
+  sessionId: string,
+  messageId: string,
+  content: string,
+  signal: AbortSignal,
+  onEvent: (event: SseEvent) => void,
+  options?: ChatRequestOptions,
+): Promise<void> {
+  const response = await fetch(`/api/chat/sessions/${sessionId}/messages/${messageId}/edit`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: chatPayload(content, options),
+    signal,
+    credentials: 'same-origin',
+  });
+  await readChatStream(response, signal, onEvent);
 }
 
 export async function connectProjectEvents(

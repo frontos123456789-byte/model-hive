@@ -26,7 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, post } from '../lib/api';
-import type { Connector, ConnectorsResponse, ModelsResponse, UserProfile } from '../types';
+import type { AgentPreferences, Connector, ConnectorsResponse, ModelsResponse, Persona, UserProfile } from '../types';
 import { useApp } from '../state/AppContext';
 import type { Connector as ConnectorType } from '../types';
 
@@ -68,9 +68,21 @@ export function SettingsPage() {
   const [testingTool, setTestingTool] = useState(false);
   const [toolResult, setToolResult] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<string | null>(null);
+  const [personaName, setPersonaName] = useState('');
+  const [personaPrompt, setPersonaPrompt] = useState('');
+  const [editingPersona, setEditingPersona] = useState<string | null>(null);
+  const [agentTools, setAgentTools] = useState<Array<{ name: string; title: string; ui: string }>>([]);
+  const [agentPrefs, setAgentPrefs] = useState<AgentPreferences>({ tools: {}, maxSteps: 25 });
+  const [savingAgent, setSavingAgent] = useState(false);
 
   useEffect(() => {
     api<ModelsResponse>('/api/models').then(setModelsData).catch((loadError) => toast(loadError.message, 'error'));
+    api<{ tools: Array<{ name: string; title: string; ui: string }>; agent: AgentPreferences }>('/api/agent/tools')
+      .then((result) => {
+        setAgentTools(result.tools);
+        setAgentPrefs(result.agent);
+      })
+      .catch(() => undefined);
     api<ConnectorsResponse>('/api/mcp/connectors')
       .then((result) => {
         setConnectors(result.connectors);
@@ -97,6 +109,39 @@ export function SettingsPage() {
     }
     return map;
   }, [configuredModels]);
+
+  const savePersona = async () => {
+    const name = personaName.trim();
+    const prompt = personaPrompt.trim();
+    if (!name || !prompt) return;
+    try {
+      const path = editingPersona ? `/api/profile/personas/${editingPersona}` : '/api/profile/personas';
+      const method = editingPersona ? 'PATCH' : 'POST';
+      const result = await api<{ user: UserProfile }>(path, { method, body: JSON.stringify({ name, prompt }) });
+      setUser(result.user);
+      setPersonaName('');
+      setPersonaPrompt('');
+      setEditingPersona(null);
+      toast(editingPersona ? 'Персона обновлена' : 'Персона сохранена', 'success');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Не удалось сохранить персону', 'error');
+    }
+  };
+
+  const removePersona = async (persona: Persona) => {
+    try {
+      const result = await api<{ user: UserProfile }>(`/api/profile/personas/${persona.id}`, { method: 'DELETE' });
+      setUser(result.user);
+      if (editingPersona === persona.id) {
+        setEditingPersona(null);
+        setPersonaName('');
+        setPersonaPrompt('');
+      }
+      toast('Персона удалена', 'info');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Не удалось удалить персону', 'error');
+    }
+  };
 
   const savePrompt = async () => {
     setSavingPrompt(true);
@@ -173,7 +218,7 @@ export function SettingsPage() {
     <div className="settings-page">
       <header className="settings-top">
         <div>
-          <span className="page-kicker"><Sparkles size={12} /> SETTINGS</span>
+          <span className="page-kicker"><Sparkles size={12} /> Настройки</span>
           <h1>Настройки улья</h1>
         </div>
         <div className="settings-top-user">
@@ -184,17 +229,19 @@ export function SettingsPage() {
 
       <div className="settings-layout">
         <aside className="settings-index">
-          <span className="eyebrow">INDEX</span>
+          <span className="eyebrow">Разделы</span>
           {[
             ['profile', 'Профиль'],
             ['style', 'Стиль общения'],
+            ['personas', 'Персоны'],
+            ['agent', 'Агент'],
             ['appearance', 'Оформление'],
             ['models', 'Модельный пул'],
             ['connectors', 'MCP-коннекторы'],
             ['sandbox', 'Песочница'],
             ['account', 'Аккаунт'],
-          ].map(([id, label], index) => (
-            <a key={id} href={`#${id}`}><i>{String(index + 1).padStart(2, '0')}</i>{label}</a>
+          ].map(([id, label]) => (
+            <a key={id} href={`#${id}`}>{label}</a>
           ))}
           <div className="settings-index-meta">
             <ShieldCheck size={14} />
@@ -206,7 +253,7 @@ export function SettingsPage() {
           <section id="profile" className="settings-card profile-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><CircleUserRound size={13} /> PROFILE</span>
+                <span className="section-label"><CircleUserRound size={13} /> Профиль</span>
                 <h2>Ваш профиль</h2>
               </div>
             </div>
@@ -230,7 +277,7 @@ export function SettingsPage() {
           <section id="style" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><Wrench size={13} /> PERSONALITY</span>
+                <span className="section-label"><Wrench size={13} /> Характер</span>
                 <h2>Стиль общения</h2>
                 <p>Этот текст добавляется в системный промпт каждого запроса.</p>
               </div>
@@ -251,7 +298,7 @@ export function SettingsPage() {
               ))}
             </div>
             <div className="settings-actions">
-              <span className="settings-hint">Подставляется в system prompt, хранится в профиле.</span>
+              <span className="settings-hint">Подставляется в системный промпт и хранится в профиле.</span>
               <button className="btn btn--accent btn--small" onClick={() => void savePrompt()} disabled={savingPrompt}>
                 {savingPrompt ? <Loader2 size={13} className="spin" /> : promptSaved ? <Check size={13} /> : <Save size={13} />}
                 {promptSaved ? 'Сохранено' : 'Сохранить стиль'}
@@ -259,10 +306,108 @@ export function SettingsPage() {
             </div>
           </section>
 
+          <section id="personas" className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <span className="section-label"><Sparkles size={13} /> Персоны</span>
+                <h2>Персоны</h2>
+                <p>Сохранённые системные промпты. В чате их можно выбрать командой / или в меню.</p>
+              </div>
+            </div>
+            <div className="persona-list">
+              {(user?.personas ?? []).length === 0 && <p className="settings-hint">Пока пусто. Добавьте первую персону ниже.</p>}
+              {(user?.personas ?? []).map((persona) => (
+                <article key={persona.id} className="persona-row">
+                  <div>
+                    <strong>{persona.name}</strong>
+                    <p>{persona.prompt}</p>
+                  </div>
+                  <div className="persona-row-actions">
+                    <button className="btn btn--ghost btn--small" type="button" onClick={() => { setEditingPersona(persona.id); setPersonaName(persona.name); setPersonaPrompt(persona.prompt); }}>
+                      Править
+                    </button>
+                    <button className="btn btn--danger btn--small" type="button" onClick={() => void removePersona(persona)}>
+                      Удалить
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <input className="persona-name" value={personaName} onChange={(event) => setPersonaName(event.target.value.slice(0, 40))} placeholder="Имя персоны" aria-label="Имя персоны" />
+            <textarea className="style-textarea" value={personaPrompt} onChange={(event) => setPersonaPrompt(event.target.value.slice(0, 4000))} placeholder="Как эта персона должна отвечать…" rows={4} aria-label="Текст персоны" />
+            <div className="settings-actions">
+              <span className="settings-hint">{editingPersona ? 'Правка существующей персоны' : 'Новая персона сохранится в профиле'}</span>
+              <button className="btn btn--accent btn--small" type="button" onClick={() => void savePersona()} disabled={!personaName.trim() || !personaPrompt.trim()}>
+                <Save size={13} /> {editingPersona ? 'Обновить' : 'Добавить'}
+              </button>
+            </div>
+          </section>
+
+          <section id="agent" className="settings-card">
+            <div className="settings-card-head">
+              <div>
+                <span className="section-label"><Wrench size={13} /> Агент</span>
+                <h2>Агент</h2>
+                <p>Какие инструменты модель может вызывать сама, и сколько шагов ей можно сделать.</p>
+              </div>
+            </div>
+            <div className="agent-tools">
+              {agentTools.map((tool) => (
+                <label key={tool.name} className="agent-tool">
+                  <input
+                    type="checkbox"
+                    checked={agentPrefs.tools[tool.name] !== false}
+                    onChange={(event) =>
+                      setAgentPrefs((current) => ({
+                        ...current,
+                        tools: { ...current.tools, [tool.name]: event.target.checked },
+                      }))
+                    }
+                  />
+                  <span>
+                    <strong>{tool.title}</strong>
+                    <small>{tool.ui}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <label className="agent-steps">
+              <span>Максимум шагов: {agentPrefs.maxSteps}</span>
+              <input
+                type="range"
+                min={1}
+                max={40}
+                step={1}
+                value={agentPrefs.maxSteps}
+                aria-label="Максимум шагов агента"
+                onChange={(event) => setAgentPrefs((current) => ({ ...current, maxSteps: Number(event.target.value) }))}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn--accent"
+              disabled={savingAgent}
+              onClick={() => {
+                setSavingAgent(true);
+                api<{ user: UserProfile }>('/api/profile', { method: 'PATCH', body: JSON.stringify({ agent: agentPrefs }) })
+                  .then((result) => {
+                    setUser(result.user);
+                    if (result.user.agent) setAgentPrefs(result.user.agent);
+                    toast('Настройки агента сохранены', 'success');
+                  })
+                  .catch((error: unknown) => toast(error instanceof Error ? error.message : 'Не удалось сохранить', 'error'))
+                  .finally(() => setSavingAgent(false));
+              }}
+            >
+              {savingAgent ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+              Сохранить
+            </button>
+          </section>
+
           <section id="appearance" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><Sun size={13} /> INTERFACE</span>
+                <span className="section-label"><Sun size={13} /> Оформление</span>
                 <h2>Оформление</h2>
                 <p>Тема хранится в профиле и применяется через CSS-переменные.</p>
               </div>
@@ -270,11 +415,15 @@ export function SettingsPage() {
             <div className="theme-grid">
               <button className={`theme-card ${theme === 'dark' ? 'active' : ''}`} onClick={() => setTheme('dark')}>
                 <span className="theme-preview theme-preview--dark"><i /><i /><i /></span>
-                <span><Moon size={14} /> Dark <small>default</small></span>
+                <span><Moon size={14} /> Тёмная</span>
               </button>
               <button className={`theme-card ${theme === 'light' ? 'active' : ''}`} onClick={() => setTheme('light')}>
                 <span className="theme-preview theme-preview--light"><i /><i /><i /></span>
-                <span><Sun size={14} /> Light <small>paper</small></span>
+                <span><Sun size={14} /> Светлая</span>
+              </button>
+              <button className={`theme-card ${theme === 'system' ? 'active' : ''}`} onClick={() => setTheme('system')}>
+                <span className="theme-preview theme-preview--light"><i /><i /><i /></span>
+                <span><Sparkles size={14} /> Как в системе</span>
               </button>
             </div>
           </section>
@@ -282,7 +431,7 @@ export function SettingsPage() {
           <section id="models" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><Cpu size={13} /> ROUTER</span>
+                <span className="section-label"><Cpu size={13} /> Пул</span>
                 <h2>Модельный пул</h2>
                 <p>Счётчики и окна сброса обновляются роутером до каждого запроса.</p>
               </div>
@@ -295,7 +444,7 @@ export function SettingsPage() {
                 return (
                   <span key={id} className={`provider-chip ${stats ? 'provider-chip--on' : ''}`}>
                     <i /> {label}
-                    <small>{stats ? `${stats.ready}/${stats.total}` : 'no key'}</small>
+                    <small>{stats ? `${stats.ready}/${stats.total}` : 'нет ключа'}</small>
                   </span>
                 );
               })}
@@ -319,7 +468,7 @@ export function SettingsPage() {
                   <div className="model-row" key={model.id}>
                     <span className="model-name-cell">
                       <i style={{ background: model.color }} />
-                      <span>{model.label}{model.demo && <em>demo</em>}</span>
+                      <span>{model.label}{model.demo && <em>демо</em>}</span>
                     </span>
                     <span>{modelsData?.providers[model.provider] ?? model.provider}</span>
                     <span>{Math.round(model.contextWindow / 1000)}k</span>
@@ -352,7 +501,7 @@ export function SettingsPage() {
           <section id="connectors" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><PlugZap size={13} /> MCP</span>
+                <span className="section-label"><PlugZap size={13} /> Подключения</span>
                 <h2>MCP-коннекторы</h2>
                 <p>Реестр инструментов с явными границами доступа. Секреты не уходят во фронтенд.</p>
               </div>
@@ -393,7 +542,7 @@ export function SettingsPage() {
                           )}
                         </>
                       ) : (
-                        <span className="planned-label">TODO · транспорт заложен</span>
+                        <span className="planned-label">скоро · транспорт заложен</span>
                       )}
                     </div>
                   </div>
@@ -404,7 +553,7 @@ export function SettingsPage() {
             <p className="settings-hint">{connectorsNote}</p>
             {toolResult && (
               <div className="tool-output">
-                <div className="tool-output-head"><Terminal size={12} /> list_files result <button onClick={() => setToolResult(null)}>clear</button></div>
+                <div className="tool-output-head"><Terminal size={12} /> результат list_files <button onClick={() => setToolResult(null)}>очистить</button></div>
                 <pre>{toolResult}</pre>
               </div>
             )}
@@ -413,7 +562,7 @@ export function SettingsPage() {
           <section id="sandbox" className="settings-card">
             <div className="settings-card-head">
               <div>
-                <span className="section-label"><HardDrive size={13} /> SANDBOX</span>
+                <span className="section-label"><HardDrive size={13} /> Песочница</span>
                 <h2>Изоляция исполнения</h2>
                 <p>Сгенерированный код никогда не выполняется в основном процессе API.</p>
               </div>
@@ -427,15 +576,15 @@ export function SettingsPage() {
                 </div>
               </div>
               <div className="sandbox-checks">
-                <span className={modelsData?.sandbox.process ? 'ok' : 'bad'}><Check size={12} /> process permission model</span>
-                <span className={modelsData?.sandbox.docker ? 'ok' : 'muted'}>{modelsData?.sandbox.docker ? <Check size={12} /> : <AlertTriangle size={12} />} docker network=none</span>
-                <span className="ok"><Check size={12} /> iframe sandbox для статики</span>
-                <span className="ok"><Check size={12} /> outbound guard</span>
+                <span className={modelsData?.sandbox.process ? 'ok' : 'bad'}><Check size={12} /> права процесса</span>
+                <span className={modelsData?.sandbox.docker ? 'ok' : 'muted'}>{modelsData?.sandbox.docker ? <Check size={12} /> : <AlertTriangle size={12} />} Docker без сети</span>
+                <span className="ok"><Check size={12} /> песочница iframe для статики</span>
+                <span className="ok"><Check size={12} /> запрет исходящих запросов</span>
               </div>
             </div>
             {!modelsData?.sandbox.docker && (
               <p className="settings-hint">
-                Docker не найден. Для локального запуска используется process fallback. В продакшене включите Docker:
+                Docker не найден. Для локального запуска код идёт в отдельном процессе. В продакшене включите Docker:
                 это настоящая граница изоляции.
               </p>
             )}
@@ -443,7 +592,7 @@ export function SettingsPage() {
 
           <section id="account" className="settings-card account-card">
             <div>
-              <span className="section-label"><CircleUserRound size={13} /> ACCOUNT</span>
+              <span className="section-label"><CircleUserRound size={13} /> Аккаунт</span>
               <h2>Сессия</h2>
               <p>
                 Google OAuth {authConfig?.googleConfigured ? 'настроен' : 'не настроен'} · dev-вход{' '}
@@ -461,8 +610,8 @@ export function SettingsPage() {
           </section>
 
           <footer className="settings-footer">
-            <span>MODELHIVE v0.1 · free models, orchestrated</span>
-            <a href="https://openrouter.ai/models?max_price=0" target="_blank" rel="noreferrer">free model catalog <ChevronRight size={12} /></a>
+            <span>ModelHive · версия 0.1 · модели в одном улье</span>
+            <a href="https://openrouter.ai/models?max_price=0" target="_blank" rel="noreferrer">каталог бесплатных моделей <ChevronRight size={12} /></a>
           </footer>
         </div>
       </div>

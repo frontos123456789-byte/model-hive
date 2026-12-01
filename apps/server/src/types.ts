@@ -23,6 +23,8 @@ export interface ModelDefinition {
   limits: ModelLimits;
   color: string;
   free: boolean;
+  /** The provider accepts OpenAI-style function calls for this model. */
+  tools: boolean;
   demo?: boolean;
 }
 
@@ -40,6 +42,26 @@ export interface ModelPublic extends ModelDefinition {
   cooldownUntil: string | null;
   lastError: string | null;
   lastUsedAt: string | null;
+  stats?: { successes: number; failures: number; latencyEmaMs: number | null };
+}
+
+export interface AgentSource {
+  title: string;
+  url: string;
+}
+
+export interface AgentStepRecord {
+  id: string;
+  name: string;
+  summary: string;
+  ok: boolean;
+  preview?: string;
+  href?: string;
+}
+
+export interface AgentTrace {
+  steps: AgentStepRecord[];
+  sources: AgentSource[];
 }
 
 export interface ChatMessage {
@@ -52,6 +74,13 @@ export interface ChatMessage {
   stopped?: boolean;
   error?: string;
   route?: MessageRoute;
+  agent?: AgentTrace;
+  orchestra?: {
+    reason: string;
+    steps: Array<{ id: string; title: string; kind: string; status: string; modelLabel?: string; modelColor?: string }>;
+    critic?: { ok: boolean; summary: string; modelLabel: string };
+    artifacts?: Array<{ id: string; title: string; language: string; content: string }>;
+  };
 }
 
 export interface MessageRoute {
@@ -62,6 +91,33 @@ export interface MessageRoute {
   usage?: { inputTokens?: number; outputTokens?: number };
 }
 
+export type ThemePreference = 'dark' | 'light' | 'system';
+
+export interface Persona {
+  id: string;
+  name: string;
+  prompt: string;
+  createdAt: string;
+}
+
+/** How a chat picks a model. "model" uses modelId; the others bias the router. */
+export type ModelPreference = 'auto' | 'fast' | 'smart' | 'code';
+
+export interface AgentPreferences {
+  /** Missing or true means the tool is on. */
+  tools: Record<string, boolean>;
+  maxSteps: number;
+}
+
+export interface ChatRouting {
+  mode: ModelPreference | 'model';
+  modelId: string | null;
+  temperature: number;
+  personaId: string | null;
+  /** When true, the reply is an agent loop instead of a single completion. */
+  agent?: boolean;
+}
+
 export interface ChatSession {
   id: string;
   userId: string;
@@ -69,6 +125,10 @@ export interface ChatSession {
   createdAt: string;
   updatedAt: string;
   messages: ChatMessage[];
+  pinned?: boolean;
+  /** Soft-deleted chats stay restorable until this timestamp ages out. */
+  deletedAt?: string | null;
+  routing?: ChatRouting;
 }
 
 export interface ChatSessionSummary {
@@ -78,6 +138,7 @@ export interface ChatSessionSummary {
   updatedAt: string;
   messageCount: number;
   lastSnippet: string;
+  pinned: boolean;
 }
 
 export interface UserProfile {
@@ -86,7 +147,9 @@ export interface UserProfile {
   name: string;
   avatarUrl: string | null;
   stylePrompt: string;
-  theme: 'dark' | 'light';
+  theme: ThemePreference;
+  agent: AgentPreferences;
+  personas: Persona[];
   mcp: McpBinding[];
   /** Server-side record of signed-in devices; a cookie whose id is not here is rejected. */
   sessions?: UserSession[];
@@ -286,14 +349,23 @@ export interface RoutePlan {
 }
 
 export interface ProviderStreamEvent {
-  type: 'delta' | 'usage' | 'finish';
+  type: 'delta' | 'usage' | 'finish' | 'tool_delta';
   content?: string;
   reasoning?: string;
   usage?: { inputTokens?: number; outputTokens?: number };
   finishReason?: string;
+  tool?: { index: number; id?: string; name?: string; arguments?: string };
+}
+
+export interface LlmToolCall {
+  id: string;
+  name: string;
+  arguments: string;
 }
 
 export interface LlmMessage {
-  role: 'system' | 'user' | 'assistant';
+  role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  toolCalls?: LlmToolCall[];
+  toolCallId?: string;
 }

@@ -20,7 +20,7 @@ import { api, formatDate, post } from '../lib/api';
 import type { CodeProject, ModelsResponse, ProjectSummary } from '../types';
 import { useApp } from '../state/AppContext';
 import { useProjectLive } from '../hooks/useProjectLive';
-import { CodeWorkspace } from '../components/code/CodeWorkspace';
+import { CodeWorkspace, statusLabel } from '../components/code/CodeWorkspace';
 
 const EXAMPLES = [
   {
@@ -62,7 +62,9 @@ function CodeLanding() {
   const [loadingProjects, setLoadingProjects] = useState(true);
 
   useEffect(() => {
-    api<ModelsResponse>('/api/models').then(setModelsData).catch(() => undefined);
+    api<ModelsResponse>('/api/models')
+      .then(setModelsData)
+      .catch((error: unknown) => toast(error instanceof Error ? error.message : 'Не удалось загрузить модели', 'error'));
     api<{ projects: ProjectSummary[] }>('/api/code/projects')
       .then((result) => setProjects(result.projects))
       .catch(() => undefined)
@@ -92,8 +94,7 @@ function CodeLanding() {
     <div className="code-landing">
       <header className="landing-top">
         <div className="topbar-title">
-          <span className="page-kicker"><Code2 size={12} /> CODE MODE</span>
-          <h1>Комната режиссёра</h1>
+          <h1>Код</h1>
         </div>
         <div className="landing-top-meta">
           <span className="pool-pill"><span className={`pool-dot ${availableModels.length ? 'pool-dot--live' : ''}`} />{availableModels.length} моделей</span>
@@ -102,54 +103,12 @@ function CodeLanding() {
       </header>
 
       <div className="landing-scroll">
-        <section className="landing-hero">
-          <div className="landing-copy">
-            <span className="eyebrow"><Sparkles size={13} /> MULTI-AGENT TEAM</span>
-            <h2>
-              Опишите идею.
-              <br />
-              <span>Команда моделей соберёт её вместе.</span>
-            </h2>
-            <p>
-              Агенты встречаются в песочнице и сами делят роли: текст, дизайн, функционал и помощь.
-              Потом все вместе собирают одну страницу у вас на глазах, с настоящими фото.
-            </p>
-            <div className="landing-trust">
-              <span><GitBranch size={14} /> один сайт · у каждого своя роль</span>
-              <span><ScanSearch size={14} /> валидация + ревью</span>
-              <span><LockKeyhole size={14} /> код только в sandbox</span>
-            </div>
-          </div>
-
-          <div className="director-diagram" aria-hidden="true">
-            <div className="diagram-orbit">
-              <div className="diagram-core"><Wand2 size={19} /><span>DIRECTOR</span></div>
-              {availableModels.slice(0, 3).map((model, index) => (
-                <div key={model.id} className={`diagram-model diagram-model--${index}`}>
-                  <i style={{ background: model.color }} />
-                  {model.label}
-                </div>
-              ))}
-              {availableModels.length === 0 && (
-                <div className="diagram-model diagram-model--1"><i /> demo team</div>
-              )}
-              <span className="diagram-ring diagram-ring--1" />
-              <span className="diagram-ring diagram-ring--2" />
-            </div>
-            <div className="diagram-result">
-              <span><Trophy size={13} /> best branch</span>
-              <span><Check size={13} /> validated</span>
-            </div>
-          </div>
-        </section>
-
         <section className={`code-new-card ${creating ? 'code-new-card--busy' : ''}`}>
           <div className="code-new-head">
             <div>
-              <span className="eyebrow">NEW BUILD</span>
               <h3>Что построим?</h3>
             </div>
-            <span className="code-new-count">{availableModels.length >= 2 ? 'до 4 агентов · одна страница' : 'нужно ≥ 2 моделей'}</span>
+            <span className="code-new-count">{availableModels.length >= 2 ? 'До 4 агентов, одна страница' : 'Нужны хотя бы две модели'}</span>
           </div>
           <textarea
             value={brief}
@@ -201,8 +160,7 @@ function CodeLanding() {
         <section className="landing-columns">
           <div className="landing-section-head">
             <div>
-              <span className="eyebrow">RECENT RUNS</span>
-              <h3>Ваши арены</h3>
+              <h3>Недавние проекты</h3>
             </div>
             <span>{projects.length} проектов</span>
           </div>
@@ -221,7 +179,7 @@ function CodeLanding() {
               {projects.slice(0, 6).map((project) => (
                 <Link to={`/code/${project.id}`} key={project.id} className="project-card">
                   <div className="project-card-top">
-                    <span className={`project-status project-status--${project.status}`}>{project.status}</span>
+                    <span className={`project-status project-status--${project.status}`}>{statusLabel(project.status)}</span>
                     <span>{formatDate(project.updatedAt)}</span>
                   </div>
                   <h4>{project.title}</h4>
@@ -230,7 +188,7 @@ function CodeLanding() {
                     {project.models.slice(0, 3).map((model) => <span key={model}>{model}</span>)}
                   </div>
                   <div className="project-card-bottom">
-                    <span>{project.totalOutputTokens.toLocaleString('ru-RU')} tok</span>
+                    <span>{project.totalOutputTokens.toLocaleString('ru-RU')} ток.</span>
                     <span className="project-open">Открыть <ArrowRight size={13} /></span>
                   </div>
                 </Link>
@@ -239,35 +197,6 @@ function CodeLanding() {
           )}
         </section>
 
-        <section className="landing-pipeline">
-          <div className="pipeline-step">
-            <span className="pipeline-num">01</span>
-            <Braces size={18} />
-            <div><strong>Классификация</strong><p>Код, разговор, рассуждение или длинный контекст — за миллисекунды.</p></div>
-          </div>
-          <div className="pipeline-step">
-            <span className="pipeline-num">02</span>
-            <Layers size={18} />
-            <div><strong>Параллельные ветки</strong><p>Каждая модель в своей папке. Никаких конфликтов правок.</p></div>
-          </div>
-          <div className="pipeline-step">
-            <span className="pipeline-num">03</span>
-            <ScanSearch size={18} />
-            <div><strong>Проверка и ревью</strong><p>Синтаксис, ассеты, runtime в sandbox и независимый reviewer.</p></div>
-          </div>
-          <div className="pipeline-step">
-            <span className="pipeline-num">04</span>
-            <Trophy size={18} />
-            <div><strong>Сравнение, не склейка</strong><p>Побеждает лучшая цельная версия. Остальные остаются для сравнения.</p></div>
-          </div>
-        </section>
-
-        {authConfig?.mockProvider && (
-          <p className="landing-demo-note">
-            <Plus size={12} /> MOCK_PROVIDER включён: ветки создаёт локальный demo-движок. Отключите его в .env, чтобы арена
-            работала на реальных бесплатных моделях.
-          </p>
-        )}
       </div>
     </div>
   );

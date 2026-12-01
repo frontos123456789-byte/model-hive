@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Code2, LockKeyhole, Sparkles } from 'lucide-react';
-import { Brand, BrandMark } from '../components/Brand';
+import { Brand } from '../components/Brand';
 import { Splash } from '../components/Splash';
 import { useApp } from '../state/AppContext';
 
@@ -33,73 +32,44 @@ export function LoginPage() {
 
   return (
     <div className="login-page">
-      <div className="login-grid" aria-hidden="true" />
-      <div className="login-glow" aria-hidden="true" />
-
       <header className="login-top">
         <Brand />
-        <span className="login-top-note">free models · orchestrated</span>
+        <span>Бесплатные модели в одном чате</span>
       </header>
 
       <div className="login-main">
         <section className="login-copy">
-          <span className="eyebrow"><Sparkles size={13} /> MULTI-MODEL WORKSPACE</span>
-          <h1>
-            Один запрос.
-            <br />
-            <em>Лучший из умов.</em>
-          </h1>
+          <h1>Один чат для бесплатных моделей.</h1>
           <p>
-            ModelHive сам выбирает бесплатную модель под задачу и переключает её на лимитах. В Code Mode
-            команда моделей делит роли и собирает один сайт у вас на глазах.
+            ModelHive сам выбирает модель под задачу и продолжает ответ, если у неё кончился лимит.
+            В режиме кода несколько моделей собирают одну страницу.
           </p>
-
-          <div className="login-features">
-            <span><Code2 size={15} /> до 4 агентов на одном холсте</span>
-            <span><LockKeyhole size={15} /> ключи только на бэкенде</span>
-            <span><span className="tiny-dot" /> fallback без обрыва потока</span>
-          </div>
-
-          <div className="login-orbit" aria-hidden="true">
-            <div className="login-orbit-core"><BrandMark size={46} /></div>
-            <div className="orbit-card orbit-card--a">
-              <span className="orbit-dot" style={{ background: 'var(--accent)' }} />
-              <b>ATELIER</b>
-              <small>пишет styles.css</small>
+          <div className="landing-mock" aria-hidden="true">
+            <div className="landing-mock-side">
+              <i /><i /><i /><i />
             </div>
-            <div className="orbit-card orbit-card--b">
-              <span className="orbit-dot" style={{ background: '#39d0d8' }} />
-              <b>SPRINTER</b>
-              <small>проверяет canvas</small>
+            <div className="landing-mock-main">
+              <span className="landing-mock-line" />
+              <span className="landing-mock-line short" />
+              <span className="landing-mock-bubble" />
+              <span className="landing-mock-input" />
             </div>
-            <div className="orbit-card orbit-card--c">
-              <span className="orbit-dot" style={{ background: '#9a8cff' }} />
-              <b>CRITIC</b>
-              <small>нашёл 2 бага</small>
-            </div>
-            <span className="orbit-line orbit-line--a" />
-            <span className="orbit-line orbit-line--b" />
-            <span className="orbit-line orbit-line--c" />
           </div>
         </section>
 
         <section className="login-panel">
-          <div className="login-panel-head">
-            <span className="login-panel-kicker">ACCESS</span>
-            <h2>Войти в улей</h2>
-            <p>Только Google OAuth. Без паролей и SMS.</p>
-          </div>
+          <h2>Вход</h2>
+          <p>Через Google. Пароль не нужен.</p>
 
           {authConfig?.googleConfigured ? (
             <a className="google-button" href="/api/auth/google">
               <GoogleIcon />
-              <span>Continue with Google</span>
-              <ArrowRight size={16} />
+              <span>Войти через Google</span>
             </a>
           ) : (
             <div className="login-warning">
-              <strong>Google OAuth не настроен</strong>
-              <span>Добавьте ключи в <code>.env</code> и перезапустите сервер. Для локальной проверки доступен dev-вход.</span>
+              <strong>Google ещё не подключён</strong>
+              <span>Для локальной проверки можно войти без Google.</span>
             </div>
           )}
 
@@ -107,27 +77,21 @@ export function LoginPage() {
             <>
               <div className="login-divider"><span>или локально</span></div>
               <button
-                className="btn btn--ghost btn--full"
+                className="btn btn--ghost"
                 onClick={() => {
                   void loginDev().catch((error: Error) => toast(error.message, 'error'));
                 }}
               >
-                Войти как Dev Pilot
-                <span className="key-hint">DEV</span>
+                Войти для проверки
               </button>
             </>
           )}
-
-          <div className="login-panel-foot">
-            <LockKeyhole size={13} />
-            <span>API-ключи никогда не покидают сервер</span>
-          </div>
         </section>
       </div>
 
       <footer className="login-footer">
-        <span>MODELHIVE / v0.1</span>
-        <span>OpenRouter · Groq · Cerebras · Google AI Studio</span>
+        <span>ModelHive</span>
+        <span>Ключи провайдеров остаются на сервере</span>
       </footer>
     </div>
   );

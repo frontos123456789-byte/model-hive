@@ -16,11 +16,12 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: 18px 11px 13px;
-  background: var(--rail-bg);
+  padding: 16px 10px 12px;
+  background: color-mix(in srgb, var(--rail-bg) 92%, transparent);
   border-right: 1px solid var(--border);
   position: relative;
   z-index: 20;
+  backdrop-filter: blur(18px);
 }
 
 .rail::before {
@@ -70,15 +71,16 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 11px 4px 8px;
+  gap: 4px;
+  min-height: 56px;
+  padding: 10px 4px 8px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 14px;
   color: var(--faint);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  transition: color 0.15s ease, background 0.15s ease;
+  font-size: 11px;
+  font-weight: 640;
+  letter-spacing: 0.01em;
+  transition: color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
 }
 
 .rail-link:hover {
@@ -86,22 +88,20 @@
   background: var(--panel);
 }
 
+.rail-link span {
+  white-space: nowrap;
+  line-height: 1.15;
+}
+
 .rail-link--active {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
+  color: var(--accent-ink);
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .rail-link--active::before {
-  content: '';
-  position: absolute;
-  left: -11px;
-  top: 12px;
-  bottom: 12px;
-  width: 2px;
-  background: var(--accent);
-  border-radius: 0 2px 2px 0;
-  box-shadow: none;
+  content: none;
 }
 
 .rail-bottom {
@@ -113,24 +113,24 @@
 }
 
 .rail-demo {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-soft);
   border: 1px solid var(--accent-line);
-  border-radius: 3px;
-  padding: 2px 5px;
+  border-radius: 999px;
+  padding: 3px 7px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
+  font-size: 10px;
+  letter-spacing: 0.08em;
 }
 
 .rail-icon-button {
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 7px;
+  border-radius: 12px;
   color: var(--faint);
-  transition: 0.15s ease;
+  transition: color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
 }
 
 .rail-icon-button:hover {
@@ -178,21 +178,21 @@
 .stage {
   flex: 1;
   min-width: 0;
-  height: 100vh;
+  height: 100dvh;
   position: relative;
   overflow: hidden;
 }
 
 .page-topbar {
   flex: none;
-  min-height: 70px;
+  min-height: 64px;
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 12px 24px;
+  padding: 10px 22px;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(18px);
   z-index: 5;
 }
 
@@ -204,9 +204,9 @@
 }
 
 .topbar-title h1 {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-size: 16px;
+  font-weight: 640;
+  letter-spacing: -0.03em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -244,6 +244,9 @@
 }
 
 @media (max-width: 760px) {
+  :root {
+    --dock: calc(68px + env(safe-area-inset-bottom));
+  }
   .app-shell {
     display: block;
   }
@@ -254,14 +257,14 @@
     left: 0;
     right: 0;
     width: 100%;
-    height: 64px;
+    height: var(--dock);
     flex-direction: row;
     align-items: center;
-    padding: 6px 12px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
     border-right: 0;
     border-top: 1px solid var(--border-strong);
-    background: color-mix(in srgb, var(--rail-bg) 94%, transparent);
-    backdrop-filter: blur(18px);
+    background: color-mix(in srgb, var(--rail-bg) 88%, transparent);
+    backdrop-filter: blur(22px);
   }
   .rail::before,
   .rail-brand,
@@ -276,19 +279,16 @@
     gap: 2px;
   }
   .rail-link {
-    flex-direction: row;
-    gap: 6px;
-    padding: 10px 13px;
-    font-size: 11.5px;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 44px;
+    padding: 6px 4px;
+    font-size: 11px;
+    border-radius: 14px;
   }
   .rail-link--active::before {
-    left: 20%;
-    right: 20%;
-    top: auto;
-    bottom: -6px;
-    width: auto;
-    height: 2px;
-    border-radius: 2px 2px 0 0;
+    content: none;
   }
   .rail-bottom {
     margin: 0 0 0 4px;
@@ -307,7 +307,7 @@
     padding: 4px;
   }
   .stage {
-    height: calc(100vh - 64px);
+    height: calc(100dvh - var(--dock));
   }
   .page-topbar {
     min-height: 60px;

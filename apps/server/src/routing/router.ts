@@ -1,13 +1,15 @@
 import type {
   LlmMessage,
+  LlmToolCall,
   ModelDefinition,
   ModelPublic,
   ProviderId,
+  ModelPreference,
   ProviderStreamEvent,
   TaskKind,
 } from '../types.js';
 import type { ModelProvider } from '../providers/types.js';
-import type { LlmPurpose } from '../providers/types.js';
+import type { LlmPurpose, LlmToolSpec } from '../providers/types.js';
 import { ProviderError } from '../providers/errors.js';
 import { classifyTask, type Classification } from './classifier.js';
 import type { ModelRuntime } from '../models/runtime.js';
@@ -18,9 +20,14 @@ export interface RouteRequest {
   task?: TaskKind;
   purpose: LlmPurpose;
   preferredModelId?: string;
+  /** Ranking bias used when no specific model is pinned, and as the fallback order. */
+  preference?: ModelPreference;
   temperature?: number;
   maxTokens?: number;
   maxAttempts?: number;
+  /** OpenAI-style tools. When set, only models flagged `tools` are eligible if requireTools is true. */
+  tools?: LlmToolSpec[];
+  requireTools?: boolean;
 }
 
 export type RouteEvent =
@@ -29,6 +36,7 @@ export type RouteEvent =
   | { type: 'warning'; modelId: string; modelLabel: string; message: string; status: number }
   | { type: 'reset' }
   | { type: 'delta'; content?: string; reasoning?: string }
+  | { type: 'tool_calls'; calls: LlmToolCall[] }
   | { type: 'usage'; inputTokens?: number; outputTokens?: number }
   | {
       type: 'done';
@@ -63,6 +71,17 @@ interface RankedModel {
   rank: number;
 }
 
+/** Extra rank so a user preference beats the random jitter without ignoring outages. */
+export function preferenceBoost(
+  model: { scores: Record<TaskKind, number>; speed: number },
+  preference: ModelPreference = 'auto',
+): number {
+  if (preference === 'fast') return model.speed * 4;
+  if (preference === 'smart') return model.scores.reasoning * 4;
+  if (preference === 'code') return model.scores.code * 4;
+  return 0;
+}
+
 const CONTINUE_DIRECTIVE =
   'Продолжи ответ ровно с места, где оборвался предыдущий поток. Не повторяй уже написанный текст, не начинай заново и не извиняйся. Просто продолжи.';
 
@@ -85,7 +104,7 @@ export class ModelRouter {
     return classifyTask(input, historyChars);
   }
 
-  private ranked(task: TaskKind, estimatedTokens: number): RankedModel[] {
+  private ranked(task: TaskKind, estimatedTokens: number, preference: ModelPreference = 'auto'): RankedModel[] {
     const hasReal = this.configuredCount() > 0;
     const ranked: RankedModel[] = [];
     for (const model of this.catalog) {
@@ -109,6 +128,7 @@ export class ModelRouter {
         (availability ? 18 : 0) -
         healthPenalty -
         demoPenalty +
+        preferenceBoost(model, preference) +
         Math.random() * 1.6;
       ranked.push({ model, public: publicModel, rank });
     }
@@ -120,9 +140,21 @@ export class ModelRouter {
     return this.runtime.snapshot().filter((model) => model.providerConfigured);
   }
 
-  selectModel(task: TaskKind, options: { exclude?: Set<string>; estimatedTokens?: number; preferredModelId?: string } = {}): RankedModel | null {
-    const ranked = this.ranked(task, options.estimatedTokens ?? 0).filter(
-      (entry) => !options.exclude?.has(entry.model.id) && this.runtime.isAvailable(entry.model),
+  selectModel(
+    task: TaskKind,
+    options: {
+      exclude?: Set<string>;
+      estimatedTokens?: number;
+      preferredModelId?: string;
+      preference?: ModelPreference;
+      requireTools?: boolean;
+    } = {},
+  ): RankedModel | null {
+    const ranked = this.ranked(task, options.estimatedTokens ?? 0, options.preference ?? 'auto').filter(
+      (entry) =>
+        !options.exclude?.has(entry.model.id) &&
+        this.runtime.isAvailable(entry.model) &&
+        (!options.requireTools || entry.model.tools),
     );
     if (options.preferredModelId) {
       const preferred = ranked.find((entry) => entry.model.id === options.preferredModelId);
@@ -135,9 +167,16 @@ export class ModelRouter {
    * Director team selection: prefer provider diversity and never let demo
    * branches outnumber the real models when at least two real models exist.
    */
-  selectTeam(task: TaskKind, count = 3, options: { exclude?: Set<string>; estimatedTokens?: number } = {}): ModelPublic[] {
+  selectTeam(
+    task: TaskKind,
+    count = 3,
+    options: { exclude?: Set<string>; estimatedTokens?: number; requireTools?: boolean } = {},
+  ): ModelPublic[] {
     const all = this.ranked(task, options.estimatedTokens ?? 0).filter(
-      (entry) => !options.exclude?.has(entry.model.id) && this.runtime.isAvailable(entry.model),
+      (entry) =>
+        !options.exclude?.has(entry.model.id) &&
+        this.runtime.isAvailable(entry.model) &&
+        (!options.requireTools || entry.model.tools),
     );
     const realCount = all.filter((entry) => !entry.model.demo).length;
     const viable = realCount >= 2 ? all.filter((entry) => !entry.model.demo) : all;
@@ -196,12 +235,16 @@ export class ModelRouter {
         exclude: attempted,
         estimatedTokens: classification.estimatedTokens,
         preferredModelId: attempt === 0 ? request.preferredModelId : undefined,
+        preference: request.preference,
+        requireTools: request.requireTools,
       });
       if (!chosen) {
         failures.push({
           modelId: 'router',
           status: 503,
-          message: 'Нет доступных моделей: лимиты исчерпаны или ключи не настроены',
+          message: request.requireTools
+            ? 'Нет моделей с вызовом инструментов. Включите такого провайдера или выключите режим агента.'
+            : 'Нет доступных моделей: лимиты исчерпаны или ключи не настроены',
         });
         break;
       }
@@ -218,10 +261,16 @@ export class ModelRouter {
       }
 
       lastModel = this.runtime.getPublic(chosen.model);
+      const requested = request.preferredModelId;
+      const preference = request.preference ?? 'auto';
       const reason =
-        attempt === 0
-          ? `классификация: ${classification.task} · score ${chosen.model.scores[classification.task]}`
-          : 'fallback после лимита или ошибки';
+        attempt === 0 && requested && chosen.model.id !== requested
+          ? `модель «${requested}» недоступна, берём запасную`
+          : attempt === 0 && preference !== 'auto'
+            ? `предпочтение: ${preference}`
+            : attempt === 0
+              ? `классификация: ${classification.task} · score ${chosen.model.scores[classification.task]}`
+              : 'fallback после лимита или ошибки';
       switches = attempt;
       yield { type: 'route', model: lastModel, attempt, reason };
 
@@ -232,7 +281,7 @@ export class ModelRouter {
       }
 
       let messages = request.messages;
-      if (accumulated && request.purpose === 'chat') {
+      if (accumulated && request.purpose === 'chat' && !request.tools?.length) {
         messages = [
           ...request.messages,
           { role: 'assistant', content: accumulated },
@@ -242,6 +291,7 @@ export class ModelRouter {
 
       const started = Date.now();
       let finishSeen = false;
+      const toolParts = new Map<number, { id: string; name: string; arguments: string }>();
       try {
         for await (const event of provider.stream({
           model: chosen.model,
@@ -250,8 +300,17 @@ export class ModelRouter {
           temperature: request.temperature ?? (request.purpose === 'chat' ? 0.7 : 0.35),
           maxTokens: request.maxTokens ?? (request.purpose === 'code' ? 8_192 : 4_096),
           signal: request.signal,
+          tools: request.tools,
         })) {
-          if (event.type === 'delta') {
+          if (event.type === 'tool_delta' && event.tool) {
+            emittedSegment = true;
+            const index = event.tool.index;
+            const slot = toolParts.get(index) ?? { id: '', name: '', arguments: '' };
+            if (event.tool.id) slot.id = event.tool.id;
+            if (event.tool.name) slot.name += event.tool.name;
+            if (event.tool.arguments) slot.arguments += event.tool.arguments;
+            toolParts.set(index, slot);
+          } else if (event.type === 'delta') {
             if (event.content) {
               accumulated += event.content;
               emittedSegment = true;
@@ -271,6 +330,15 @@ export class ModelRouter {
           if (!emittedSegment) throw new ProviderError({ message: 'Пустой ответ модели', status: 502, code: 'EMPTY_RESPONSE' });
         }
         this.runtime.recordSuccess(chosen.model.id, Date.now() - started);
+        const calls: LlmToolCall[] = [...toolParts.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([index, call]) => ({
+            id: call.id || `call_${index}`,
+            name: call.name.trim(),
+            arguments: call.arguments || '{}',
+          }))
+          .filter((call) => call.name);
+        if (calls.length > 0) yield { type: 'tool_calls', calls };
         yield {
           type: 'done',
           modelId: chosen.model.id,

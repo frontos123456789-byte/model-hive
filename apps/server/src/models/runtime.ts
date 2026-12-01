@@ -12,6 +12,9 @@ interface RuntimeRecord {
   lastError: string | null;
   lastUsedAt: number | null;
   lastLatencyMs: number | null;
+  successes: number;
+  failures: number;
+  latencyEmaMs: number | null;
 }
 
 interface PersistedRuntime {
@@ -38,6 +41,9 @@ function emptyRecord(now = Date.now()): RuntimeRecord {
     lastError: null,
     lastUsedAt: null,
     lastLatencyMs: null,
+    successes: 0,
+    failures: 0,
+    latencyEmaMs: null,
   };
 }
 
@@ -80,6 +86,9 @@ export class ModelRuntime {
       record.dayKey = utcDayKey(now);
       record.dayCount = 0;
     }
+    if (typeof record.successes !== 'number') record.successes = 0;
+    if (typeof record.failures !== 'number') record.failures = 0;
+    if (typeof record.latencyEmaMs !== 'number') record.latencyEmaMs = record.lastLatencyMs;
     return record;
   }
 
@@ -109,7 +118,17 @@ export class ModelRuntime {
       cooldownUntil: record.cooldownUntil > now ? new Date(record.cooldownUntil).toISOString() : null,
       lastError: record.lastError,
       lastUsedAt: record.lastUsedAt ? new Date(record.lastUsedAt).toISOString() : null,
+      stats: {
+        successes: record.successes,
+        failures: record.failures,
+        latencyEmaMs: record.latencyEmaMs,
+      },
     };
+  }
+
+  learned(modelId: string): { successes: number; failures: number; latencyEmaMs: number | null } {
+    const record = this.normalize(modelId);
+    return { successes: record.successes, failures: record.failures, latencyEmaMs: record.latencyEmaMs };
   }
 
   snapshot(): ModelPublic[] {
@@ -139,6 +158,8 @@ export class ModelRuntime {
     record.cooldownUntil = 0;
     record.lastError = null;
     record.lastLatencyMs = latencyMs;
+    record.successes += 1;
+    record.latencyEmaMs = record.latencyEmaMs == null ? latencyMs : Math.round(record.latencyEmaMs * 0.7 + latencyMs * 0.3);
     this.scheduleFlush();
   }
 
@@ -148,6 +169,7 @@ export class ModelRuntime {
     const safeMessage = message.replace(/sk-[a-zA-Z0-9_-]+/g, 'sk-***').slice(0, 300);
     record.lastError = `${status}: ${safeMessage}`;
     record.lastLatencyMs = null;
+    record.failures += 1;
     if (status === 429) {
       record.cooldownUntil = Math.max(record.cooldownUntil, now + Math.min(retryAfterMs ?? 60_000, 15 * 60_000));
     } else if (status === 402) {

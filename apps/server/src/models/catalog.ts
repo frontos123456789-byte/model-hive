@@ -30,6 +30,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 20, rpd: 50 },
     color: '#ff9f43',
     free: true,
+    tools: true,
   },
   {
     id: 'or-gemma-4-31b',
@@ -45,6 +46,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 20, rpd: 50 },
     color: '#b9f05a',
     free: true,
+    tools: true,
   },
   {
     id: 'or-nemotron-35-lightning',
@@ -60,6 +62,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 20, rpd: 50 },
     color: '#39d0d8',
     free: true,
+    tools: true,
   },
   {
     id: 'or-gemma-4-26b',
@@ -75,6 +78,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 20, rpd: 50 },
     color: '#9a8cff',
     free: true,
+    tools: true,
   },
   {
     id: 'groq-llama-33',
@@ -90,6 +94,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 30, rpd: 1_000 },
     color: '#ff7a8a',
     free: true,
+    tools: true,
   },
   {
     id: 'groq-gpt-oss-120b',
@@ -105,6 +110,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 30, rpd: 1_000 },
     color: '#ffd166',
     free: true,
+    tools: true,
   },
   {
     id: 'cerebras-qwen-32b',
@@ -120,13 +126,14 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 30, rpd: 900 },
     color: '#5aa9ff',
     free: true,
+    tools: true,
   },
   {
     id: 'cerebras-llama-8b',
     label: 'Cerebras · Llama 3.1 8B',
     provider: 'cerebras',
     upstreamModel: 'llama3.1-8b',
-    description: 'Мгновенные короткие ответы и перевод.',
+    description: 'Мгновенные короткие ответы и перевод. Вызов инструментов для этой модели не включён.',
     contextWindow: 32_000,
     maxOutput: 8_192,
     tags: ['chat', 'translation'],
@@ -135,6 +142,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 30, rpd: 900 },
     color: '#72e0b0',
     free: true,
+    tools: false,
   },
   {
     id: 'google-gemini-25-flash',
@@ -150,6 +158,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 15, rpd: 1_000 },
     color: '#66c7ff',
     free: true,
+    tools: true,
   },
   {
     id: 'google-gemini-25-lite',
@@ -165,6 +174,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 15, rpd: 1_000 },
     color: '#c4b5fd',
     free: true,
+    tools: true,
   },
   {
     id: 'demo-atelier',
@@ -180,6 +190,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 9_999, rpd: 99_999 },
     color: '#b9f05a',
     free: true,
+    tools: true,
     demo: true,
   },
   {
@@ -196,6 +207,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 9_999, rpd: 99_999 },
     color: '#39d0d8',
     free: true,
+    tools: true,
     demo: true,
   },
   {
@@ -212,6 +224,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 9_999, rpd: 99_999 },
     color: '#9a8cff',
     free: true,
+    tools: true,
     demo: true,
   },
   {
@@ -228,6 +241,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     limits: { rpm: 9_999, rpd: 99_999 },
     color: '#ffd166',
     free: true,
+    tools: true,
     demo: true,
   },
 ];

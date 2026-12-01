@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  Copy,
+  Download,
   ExternalLink,
   LayoutGrid,
   Monitor,
@@ -32,12 +34,14 @@ export function PreviewPane({
   branch: selectedBranch,
   allBranches,
   capabilities,
+  onCopyFile,
 }: {
   projectId: string;
   project?: CodeProject;
   branch: Branch | null;
   allBranches: Branch[];
   capabilities: SandboxCapabilities | null;
+  onCopyFile?: (text: string) => void;
 }) {
   // Crew/team: the one site is the merged result; agent layers (app.js, styles.css…)
   // are not pages, so the preview always shows the result once it exists.
@@ -81,7 +85,8 @@ export function PreviewPane({
   const teamResult = project?.teamResultBranchId
     ? project.branches.find((entry) => entry.id === project.teamResultBranchId)
     : undefined;
-  if ((project?.mode === 'team' || project?.mode === 'crew') && !(teamResult && teamResult.files.length > 0)) {
+  const scripted = Boolean(project?.crew || project?.team);
+  if ((project?.mode === 'team' || project?.mode === 'crew') && scripted && !(teamResult && teamResult.files.length > 0)) {
     const writingCount = project.branches.filter((entry) => ['writing', 'repairing'].includes(entry.status)).length;
     const crewStage = project.crew?.stage ?? 'lobby';
     const title =
@@ -96,18 +101,18 @@ export function PreviewPane({
       <section className="preview-pane">
         <div className="preview-head">
           <div className="preview-title">
-            <span className="eyebrow">{project.mode === 'crew' ? 'CREW' : 'TEAM BUILD'}</span>
+            <span className="eyebrow">{project.mode === 'crew' ? 'Команда' : 'Сборка'}</span>
             <strong>{title}</strong>
           </div>
           <div className="preview-actions">
             <div className="viewport-switcher" role="group" aria-label="Размер превью">
-              <button className={viewport === 'desktop' ? 'active' : ''} onClick={() => setViewport('desktop')} aria-label="Desktop">
+              <button className={viewport === 'desktop' ? 'active' : ''} onClick={() => setViewport('desktop')} aria-label="Компьютер">
                 <Monitor size={14} />
               </button>
-              <button className={viewport === 'tablet' ? 'active' : ''} onClick={() => setViewport('tablet')} aria-label="Tablet">
+              <button className={viewport === 'tablet' ? 'active' : ''} onClick={() => setViewport('tablet')} aria-label="Планшет">
                 <Tablet size={14} />
               </button>
-              <button className={viewport === 'mobile' ? 'active' : ''} onClick={() => setViewport('mobile')} aria-label="Mobile">
+              <button className={viewport === 'mobile' ? 'active' : ''} onClick={() => setViewport('mobile')} aria-label="Телефон">
                 <Smartphone size={14} />
               </button>
             </div>
@@ -116,7 +121,7 @@ export function PreviewPane({
         <div className="browser-chrome">
           <span className="browser-dots"><i /><i /><i /></span>
           <span className="browser-url">modelhive://team/{project.team?.name ?? 'zone'}</span>
-          <span className="browser-lock browser-lock--on">{writingCount > 0 ? `${writingCount} пишут` : 'live'}</span>
+          <span className="browser-lock browser-lock--on">{writingCount > 0 ? `${writingCount} пишут` : 'живой'}</span>
         </div>
         <div className={`preview-stage preview-stage--${viewport}`}>
           <div className="preview-frame-wrap preview-frame-wrap--team">
@@ -195,7 +200,7 @@ export function PreviewPane({
     <section className="preview-pane">
       <div className="preview-head">
         <div className="preview-title">
-          <span className="eyebrow">{showLive ? 'LIVE BUILD' : 'PREVIEW'}</span>
+          <span className="eyebrow">{showLive ? 'Живая сборка' : 'Превью'}</span>
           <strong>{showLive ? 'сборка из потока токенов' : branch.kind === 'node' ? 'server sandbox' : 'sandboxed html'}</strong>
         </div>
         <div className="preview-actions">
@@ -210,19 +215,38 @@ export function PreviewPane({
             </div>
           )}
           <div className="viewport-switcher" role="group" aria-label="Размер превью">
-            <button className={viewport === 'desktop' ? 'active' : ''} onClick={() => setViewport('desktop')} aria-label="Desktop">
+            <button className={viewport === 'desktop' ? 'active' : ''} onClick={() => setViewport('desktop')} aria-label="Компьютер">
               <Monitor size={14} />
             </button>
-            <button className={viewport === 'tablet' ? 'active' : ''} onClick={() => setViewport('tablet')} aria-label="Tablet">
+            <button className={viewport === 'tablet' ? 'active' : ''} onClick={() => setViewport('tablet')} aria-label="Планшет">
               <Tablet size={14} />
             </button>
-            <button className={viewport === 'mobile' ? 'active' : ''} onClick={() => setViewport('mobile')} aria-label="Mobile">
+            <button className={viewport === 'mobile' ? 'active' : ''} onClick={() => setViewport('mobile')} aria-label="Телефон">
               <Smartphone size={14} />
             </button>
           </div>
-          <button className="icon-button" onClick={() => setReload((value) => value + 1)} title="Перезагрузить превью">
+          <button className="icon-button" onClick={() => setReload((value) => value + 1)} title="Перезагрузить превью" aria-label="Перезагрузить превью">
             <RefreshCw size={14} />
           </button>
+          {onCopyFile && branch.files.length > 0 && (
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Скопировать файл"
+              title="Скопировать файл"
+              onClick={() => {
+                const file = branch.files.find((entry) => entry.path === branch.entry) ?? branch.files[0];
+                if (file) onCopyFile(file.content);
+              }}
+            >
+              <Copy size={14} />
+            </button>
+          )}
+          {branch.files.length > 0 && (
+            <a className="icon-button" href={`/api/code/projects/${projectId}/archive`} title="Скачать архив" aria-label="Скачать архив">
+              <Download size={14} />
+            </a>
+          )}
           {src && (
             <a className="icon-button" href={src} target="_blank" rel="noreferrer" title="Открыть в новой вкладке">
               <ExternalLink size={14} />
@@ -237,7 +261,7 @@ export function PreviewPane({
           {showLive ? 'modelhive://live/stream' : isStatic ? 'modelhive://sandbox/html' : sandbox.url ?? 'modelhive://sandbox/server'}
         </span>
         <span className={`browser-lock ${src || showLive ? 'browser-lock--on' : ''}`}>
-          {showLive ? 'live' : isStatic ? 'iframe' : sandbox.status}
+          {showLive ? 'живой' : isStatic ? 'кадр' : sandbox.status}
         </span>
       </div>
 
@@ -300,7 +324,7 @@ export function PreviewPane({
           ) : branch.kind === 'node' && sandbox.status === 'failed' ? (
             <div className="server-start-card server-start-card--error">
               <span className="server-glyph"><Terminal size={26} /></span>
-              <h3>Sandbox не поднялся</h3>
+              <h3>Песочница не поднялась</h3>
               <p>{sandbox.error ?? error ?? 'Неизвестная ошибка запуска'}</p>
               <button className="btn btn--ghost" onClick={() => void startServer()}>
                 <RefreshCw size={14} /> Попробовать снова
