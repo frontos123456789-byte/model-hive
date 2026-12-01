@@ -151,8 +151,15 @@ export interface UserProfile {
   agent: AgentPreferences;
   personas: Persona[];
   mcp: McpBinding[];
+  /** Server-side record of signed-in devices; a cookie whose id is not here is rejected. */
+  sessions?: UserSession[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface UserSession {
+  id: string;
+  expiresAt: number;
 }
 
 export interface McpBinding {

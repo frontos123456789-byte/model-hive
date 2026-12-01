@@ -18,7 +18,7 @@ const patchSchema = z.object({
   name: z.string().min(1).max(80).optional(),
   agent: z
     .object({
-      tools: z.record(z.boolean()),
+      tools: z.record(z.string(), z.boolean()),
       maxSteps: z.number().int().min(1).max(40),
     })
     .optional(),

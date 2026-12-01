@@ -202,6 +202,18 @@ export function SettingsPage() {
     navigate('/login');
   };
 
+  const onLogoutAll = async () => {
+    if (!window.confirm('Выйти из аккаунта на всех устройствах, включая это?')) return;
+    try {
+      await post('/api/auth/logout-all');
+    } catch (logoutError) {
+      toast(logoutError instanceof Error ? logoutError.message : 'Не удалось выйти на всех устройствах', 'error');
+      return;
+    }
+    setUser(null);
+    navigate('/login');
+  };
+
   return (
     <div className="settings-page">
       <header className="settings-top">
@@ -590,6 +602,9 @@ export function SettingsPage() {
             <div className="account-actions">
               <button className="btn btn--ghost" onClick={() => void onLogout()}>
                 <LogOut size={14} /> Выйти
+              </button>
+              <button className="btn btn--ghost" onClick={() => void onLogoutAll()}>
+                <LogOut size={14} /> Выйти на всех устройствах
               </button>
             </div>
           </section>

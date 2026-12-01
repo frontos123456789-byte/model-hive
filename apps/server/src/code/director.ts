@@ -452,7 +452,9 @@ export class CodeDirector {
       await Promise.all(
         project.branches.map(async (branch) => {
           branch.projectId = project.id;
-          const task = assigned.get(branch.id);
+          // assignCodePlan keys tasks by the team member's model id, and each
+          // branch is created from that member (branch.modelId), not by branch.id.
+          const task = assigned.get(branch.modelId);
           if (assigned.size > 0 && !task) {
             branch.status = 'failed';
             branch.detail = 'оркестратор не выбрал эту ветку';
