@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import '@fontsource-variable/jetbrains-mono';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,

@@ -5,10 +5,9 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Splash } from './components/Splash';
 import { Layout } from './components/Layout';
 import { Toasts } from './components/Toasts';
-import { Shortcuts } from './components/Shortcuts';
 import { LoginPage } from './pages/LoginPage';
-import { ChatPage } from './pages/ChatPage';
 
+const ChatPage = lazy(() => import('./pages/ChatPage').then((module) => ({ default: module.ChatPage })));
 const CodePage = lazy(() => import('./pages/CodePage').then((module) => ({ default: module.CodePage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })));
 
@@ -25,8 +24,22 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<Protected />}>
         <Route path="/" element={<Navigate to="/chat" replace />} />
-        <Route path="/chat" element={<ChatPage />} />
-        <Route path="/chat/:id" element={<ChatPage />} />
+        <Route
+          path="/chat"
+          element={
+            <Suspense fallback={<Splash label="Открываем чат" />}>
+              <ChatPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/chat/:id"
+          element={
+            <Suspense fallback={<Splash label="Открываем чат" />}>
+              <ChatPage />
+            </Suspense>
+          }
+        />
         <Route
           path="/code"
           element={
@@ -64,7 +77,6 @@ export function App() {
         <BrowserRouter>
           <div className="app-root">
             <AppRoutes />
-            <Shortcuts />
             <Toasts />
           </div>
         </BrowserRouter>

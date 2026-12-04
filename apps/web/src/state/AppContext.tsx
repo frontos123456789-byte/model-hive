@@ -22,6 +22,8 @@ interface ToastOptions {
 interface AppContextValue {
   user: UserProfile | null;
   authConfig: AuthConfig | null;
+  authConfigError: string | null;
+  retryAuthConfig: () => Promise<void>;
   loading: boolean;
   theme: Theme;
   resolvedTheme: 'dark' | 'light';
@@ -49,9 +51,28 @@ export function resolveTheme(preference: Theme): 'dark' | 'light' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+function isAuthConfig(value: unknown): value is AuthConfig {
+  if (!value || typeof value !== 'object') return false;
+  const config = value as AuthConfig;
+  return typeof config.googleConfigured === 'boolean' && typeof config.devAuth === 'boolean';
+}
+
+function describeAuthConfigError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.message === `HTTP ${error.status}`) {
+      return 'Не удалось получить настройки входа. Сервер ответил ошибкой.';
+    }
+    return error.message;
+  }
+  if (error instanceof TypeError) return 'Не удалось связаться с сервером. Проверьте подключение и повторите.';
+  if (error instanceof Error && error.message) return error.message;
+  return 'Не удалось получить настройки входа.';
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
+  const [authConfigError, setAuthConfigError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [theme, setThemeState] = useState<Theme>(initialTheme);
   const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>(() => resolveTheme(initialTheme()));
@@ -132,23 +153,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [applyProfileTheme]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
+  const retryAuthConfig = useCallback(async () => {
+    setLoading(true);
+    setAuthConfigError(null);
+    try {
+      const config = await api<AuthConfig>('/api/auth/config');
+      if (!isAuthConfig(config)) {
+        throw new Error('Сервер вернул неожиданный ответ вместо настроек входа.');
+      }
+      setAuthConfig(config);
       try {
-        const config = await api<AuthConfig>('/api/auth/config');
-        if (!cancelled) setAuthConfig(config);
         await refreshUser();
       } catch (error) {
         console.error(error);
-      } finally {
-        if (!cancelled) setLoading(false);
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    } catch (error) {
+      setAuthConfigError(describeAuthConfigError(error));
+    } finally {
+      setLoading(false);
+    }
   }, [refreshUser]);
+
+  useEffect(() => {
+    void retryAuthConfig();
+  }, [retryAuthConfig]);
 
   const loginDev = useCallback(async () => {
     const result = await post<{ user: UserProfile }>('/api/auth/dev');
@@ -165,6 +193,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       authConfig,
+      authConfigError,
+      retryAuthConfig,
       loading,
       theme,
       resolvedTheme,
@@ -177,7 +207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toasts,
       dismissToast,
     }),
-    [user, authConfig, loading, theme, resolvedTheme, setTheme, refreshUser, loginDev, logout, toast, toasts, dismissToast],
+    [user, authConfig, authConfigError, retryAuthConfig, loading, theme, resolvedTheme, setTheme, refreshUser, loginDev, logout, toast, toasts, dismissToast],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

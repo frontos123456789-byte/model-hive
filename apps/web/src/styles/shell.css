@@ -661,18 +661,6 @@
   font-size: 14px;
 }
 
-.composer-under,
-.pool-strip,
-.suggestion-grid,
-.rail,
-.login-orbit,
-.director-diagram,
-.landing-pipeline,
-.landing-hero,
-.landing-demo-note {
-  display: none;
-}
-
 .landing-scroll {
   padding-top: 32px;
 }
