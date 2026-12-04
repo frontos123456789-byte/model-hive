@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import '@fontsource-variable/jetbrains-mono';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowRight,

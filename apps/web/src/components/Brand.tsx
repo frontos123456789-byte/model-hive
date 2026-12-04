@@ -8,9 +8,9 @@ export function BrandMark({ size = 22 }: { size?: number }) {
   );
 }
 
-export function Brand({ compact = false }: { compact?: boolean }) {
+export function Brand({ compact = false, to = '/chat' }: { compact?: boolean; to?: string }) {
   return (
-    <Link to="/chat" className={`brand ${compact ? 'brand--compact' : ''}`} aria-label="ModelHive">
+    <Link to={to} className={`brand ${compact ? 'brand--compact' : ''}`} aria-label="ModelHive">
       <BrandMark />
       {!compact && (
         <span className="brand-copy">
