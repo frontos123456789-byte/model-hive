@@ -53,7 +53,8 @@ export class AllModelsFailedError extends Error {
   readonly partial: boolean;
 
   constructor(attempts: Array<{ modelId: string; message: string; status: number }>, partial: boolean) {
-    const last = attempts.at(-1);
+    // The router's own "nothing left to try" note hides the real cause: show what a provider said.
+    const last = [...attempts].reverse().find((attempt) => attempt.modelId !== 'router') ?? attempts.at(-1);
     super(
       attempts.length === 0
         ? 'Нет доступных моделей. Проверьте ключи провайдеров и лимиты в настройках.'
@@ -362,6 +363,8 @@ export class ModelRouter {
                 status: 500,
               });
         const message = providerError.message;
+        // Visible in the host's logs (no keys or prompts here, only status and the provider's text).
+        console.warn(`[router] ${chosen.model.id} failed: HTTP ${providerError.status}: ${message.slice(0, 300)}`);
         attempted.add(chosen.model.id);
         failures.push({ modelId: chosen.model.id, message, status: providerError.status });
         this.runtime.recordFailure(chosen.model.id, providerError.status, message, providerError.retryAfterMs);
