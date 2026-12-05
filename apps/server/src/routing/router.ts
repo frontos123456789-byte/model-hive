@@ -10,7 +10,7 @@ import type {
 } from '../types.js';
 import type { ModelProvider } from '../providers/types.js';
 import type { LlmPurpose, LlmToolSpec } from '../providers/types.js';
-import { ProviderError } from '../providers/errors.js';
+import { ProviderError, isTransientStatus } from '../providers/errors.js';
 import { classifyTask, type Classification } from './classifier.js';
 import type { ModelRuntime } from '../models/runtime.js';
 
@@ -28,12 +28,54 @@ export interface RouteRequest {
   /** OpenAI-style tools. When set, only models flagged `tools` are eligible if requireTools is true. */
   tools?: LlmToolSpec[];
   requireTools?: boolean;
+  /** Tries on the same model for transient 503/429 before falling back (default 3). */
+  sameModelTries?: number;
+}
+
+/** Same-model tries for a transient provider error (503 UNAVAILABLE, 429…). */
+export const SAME_MODEL_TRIES = 3;
+const MAX_BACKOFF_MS = 10_000;
+
+/**
+ * Exponential backoff: 1 s, 2 s, 4 s… or what the provider asked for via
+ * Retry-After. Null when the wait would be too long to hold the request open.
+ */
+export function backoffDelay(tryNo: number, retryAfterMs: number | null): number | null {
+  const exponential = 1_000 * 2 ** Math.max(0, tryNo - 1);
+  const wanted = Math.max(exponential, retryAfterMs ?? 0);
+  return wanted > MAX_BACKOFF_MS ? null : wanted;
+}
+
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      },
+      { once: true },
+    );
+  });
 }
 
 export type RouteEvent =
   | { type: 'classified'; classification: Classification }
   | { type: 'route'; model: ModelPublic; attempt: number; reason: string }
   | { type: 'warning'; modelId: string; modelLabel: string; message: string; status: number }
+  | {
+      type: 'retry';
+      modelId: string;
+      modelLabel: string;
+      /** The try about to start, 2…maxAttempts. */
+      attempt: number;
+      maxAttempts: number;
+      delayMs: number;
+      status: number;
+      message: string;
+    }
   | { type: 'reset' }
   | { type: 'delta'; content?: string; reasoning?: string }
   | { type: 'tool_calls'; calls: LlmToolCall[] }
@@ -290,98 +332,124 @@ export class ModelRouter {
         ];
       }
 
-      const started = Date.now();
-      let finishSeen = false;
-      const toolParts = new Map<number, { id: string; name: string; arguments: string; extra?: Record<string, unknown> }>();
-      try {
-        for await (const event of provider.stream({
-          model: chosen.model,
-          messages,
-          purpose: request.purpose,
-          temperature: request.temperature ?? (request.purpose === 'chat' ? 0.7 : 0.35),
-          maxTokens: request.maxTokens ?? (request.purpose === 'code' ? 8_192 : 4_096),
-          signal: request.signal,
-          tools: request.tools,
-        })) {
-          if (event.type === 'tool_delta' && event.tool) {
-            emittedSegment = true;
-            const index = event.tool.index;
-            const slot = toolParts.get(index) ?? { id: '', name: '', arguments: '' };
-            if (event.tool.id) slot.id = event.tool.id;
-            if (event.tool.name) slot.name += event.tool.name;
-            if (event.tool.arguments) slot.arguments += event.tool.arguments;
-            if (event.tool.extra) slot.extra = event.tool.extra;
-            toolParts.set(index, slot);
-          } else if (event.type === 'delta') {
-            if (event.content) {
-              accumulated += event.content;
-              emittedSegment = true;
+      // Same model first: a transient 503/429 often clears in a few seconds.
+      const sameModelTries = Math.max(1, request.sameModelTries ?? SAME_MODEL_TRIES);
+      let failedOver = false;
+      for (let tryNo = 1; !failedOver; tryNo += 1) {
+        const started = Date.now();
+        let finishSeen = false;
+        const toolParts = new Map<number, { id: string; name: string; arguments: string; extra?: Record<string, unknown> }>();
+        try {
+            for await (const event of provider.stream({
+              model: chosen.model,
+              messages,
+              purpose: request.purpose,
+              temperature: request.temperature ?? (request.purpose === 'chat' ? 0.7 : 0.35),
+              maxTokens: request.maxTokens ?? (request.purpose === 'code' ? 8_192 : 4_096),
+              signal: request.signal,
+              tools: request.tools,
+            })) {
+              if (event.type === 'tool_delta' && event.tool) {
+                emittedSegment = true;
+                const index = event.tool.index;
+                const slot = toolParts.get(index) ?? { id: '', name: '', arguments: '' };
+                if (event.tool.id) slot.id = event.tool.id;
+                if (event.tool.name) slot.name += event.tool.name;
+                if (event.tool.arguments) slot.arguments += event.tool.arguments;
+                if (event.tool.extra) slot.extra = event.tool.extra;
+                toolParts.set(index, slot);
+              } else if (event.type === 'delta') {
+                if (event.content) {
+                  accumulated += event.content;
+                  emittedSegment = true;
+                }
+                yield { type: 'delta', content: event.content, reasoning: event.reasoning };
+              } else if (event.type === 'usage') {
+                usage.inputTokens = Math.max(usage.inputTokens, event.usage?.inputTokens ?? 0);
+                usage.outputTokens += event.usage?.outputTokens ?? 0;
+                yield { type: 'usage', ...event.usage };
+              } else if (event.type === 'finish') {
+                finishSeen = true;
+              }
             }
-            yield { type: 'delta', content: event.content, reasoning: event.reasoning };
-          } else if (event.type === 'usage') {
-            usage.inputTokens = Math.max(usage.inputTokens, event.usage?.inputTokens ?? 0);
-            usage.outputTokens += event.usage?.outputTokens ?? 0;
-            yield { type: 'usage', ...event.usage };
-          } else if (event.type === 'finish') {
-            finishSeen = true;
+            if (!finishSeen) {
+              // Providers may omit the finish frame; a normally closed stream still
+              // counts as success if it produced tokens.
+              if (!emittedSegment) throw new ProviderError({ message: 'Пустой ответ модели', status: 502, code: 'EMPTY_RESPONSE' });
+            }
+            this.runtime.recordSuccess(chosen.model.id, Date.now() - started);
+            const calls: LlmToolCall[] = [...toolParts.entries()]
+              .sort((a, b) => a[0] - b[0])
+              .map(([index, call]) => ({
+                id: call.id || `call_${index}`,
+                name: call.name.trim(),
+                arguments: call.arguments || '{}',
+                ...(call.extra ? { extra: call.extra } : {}),
+              }))
+              .filter((call) => call.name);
+            if (calls.length > 0) yield { type: 'tool_calls', calls };
+            yield {
+              type: 'done',
+              modelId: chosen.model.id,
+              modelLabel: chosen.model.label,
+              modelColor: chosen.model.color,
+              switches,
+              classification,
+              usage: {
+                inputTokens: usage.inputTokens || Math.ceil(request.messages.reduce((sum, m) => sum + m.content.length, 0) / 4),
+                outputTokens: usage.outputTokens || Math.ceil(accumulated.length / 4),
+              },
+            };
+            return;
+        } catch (error) {
+          if (request.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          const providerError =
+            error instanceof ProviderError
+              ? error
+              : new ProviderError({
+                  message: error instanceof Error ? error.message : 'Неизвестная ошибка провайдера',
+                  status: 500,
+                });
+          const message = providerError.message;
+          // Visible in the host's logs (no keys or prompts here, only status and the provider's text).
+          console.warn(`[router] ${chosen.model.id} try ${tryNo} failed: HTTP ${providerError.status}: ${message.slice(0, 300)}`);
+          const delayMs = backoffDelay(tryNo, providerError.retryAfterMs);
+          const canRetry =
+            tryNo < sameModelTries &&
+            !emittedSegment &&
+            providerError.retryable &&
+            isTransientStatus(providerError.status) &&
+            delayMs !== null;
+          if (canRetry && delayMs !== null) {
+            yield {
+              type: 'retry',
+              modelId: chosen.model.id,
+              modelLabel: chosen.model.label,
+              attempt: tryNo + 1,
+              maxAttempts: sameModelTries,
+              delayMs,
+              status: providerError.status,
+              message,
+            };
+            await abortableSleep(delayMs, request.signal);
+            if (this.runtime.reserve(chosen.model)) continue;
           }
+          attempted.add(chosen.model.id);
+          failures.push({ modelId: chosen.model.id, message, status: providerError.status });
+          this.runtime.recordFailure(chosen.model.id, providerError.status, message, providerError.retryAfterMs);
+          yield {
+            type: 'warning',
+            modelId: chosen.model.id,
+            modelLabel: chosen.model.label,
+            message,
+            status: providerError.status,
+          };
+          if (emittedSegment && request.purpose === 'code') needsReset = true;
+          emittedSegment = false;
+          failedOver = true;
         }
-        if (!finishSeen) {
-          // Providers may omit the finish frame; a normally closed stream still
-          // counts as success if it produced tokens.
-          if (!emittedSegment) throw new ProviderError({ message: 'Пустой ответ модели', status: 502, code: 'EMPTY_RESPONSE' });
-        }
-        this.runtime.recordSuccess(chosen.model.id, Date.now() - started);
-        const calls: LlmToolCall[] = [...toolParts.entries()]
-          .sort((a, b) => a[0] - b[0])
-          .map(([index, call]) => ({
-            id: call.id || `call_${index}`,
-            name: call.name.trim(),
-            arguments: call.arguments || '{}',
-            ...(call.extra ? { extra: call.extra } : {}),
-          }))
-          .filter((call) => call.name);
-        if (calls.length > 0) yield { type: 'tool_calls', calls };
-        yield {
-          type: 'done',
-          modelId: chosen.model.id,
-          modelLabel: chosen.model.label,
-          modelColor: chosen.model.color,
-          switches,
-          classification,
-          usage: {
-            inputTokens: usage.inputTokens || Math.ceil(request.messages.reduce((sum, m) => sum + m.content.length, 0) / 4),
-            outputTokens: usage.outputTokens || Math.ceil(accumulated.length / 4),
-          },
-        };
-        return;
-      } catch (error) {
-        if (request.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        const providerError =
-          error instanceof ProviderError
-            ? error
-            : new ProviderError({
-                message: error instanceof Error ? error.message : 'Неизвестная ошибка провайдера',
-                status: 500,
-              });
-        const message = providerError.message;
-        // Visible in the host's logs (no keys or prompts here, only status and the provider's text).
-        console.warn(`[router] ${chosen.model.id} failed: HTTP ${providerError.status}: ${message.slice(0, 300)}`);
-        attempted.add(chosen.model.id);
-        failures.push({ modelId: chosen.model.id, message, status: providerError.status });
-        this.runtime.recordFailure(chosen.model.id, providerError.status, message, providerError.retryAfterMs);
-        yield {
-          type: 'warning',
-          modelId: chosen.model.id,
-          modelLabel: chosen.model.label,
-          message,
-          status: providerError.status,
-        };
-        if (emittedSegment && request.purpose === 'code') needsReset = true;
-        emittedSegment = false;
-        if (attempt + 1 >= maxAttempts) break;
-        continue;
       }
+      if (attempt + 1 >= maxAttempts) break;
     }
 
     throw new AllModelsFailedError(failures, Boolean(accumulated));

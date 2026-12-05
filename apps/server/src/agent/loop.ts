@@ -25,7 +25,7 @@ export interface AgentStep {
 }
 
 export type AgentEvent =
-  | Extract<RouteEvent, { type: 'classified' | 'route' | 'warning' | 'reset' }>
+  | Extract<RouteEvent, { type: 'classified' | 'route' | 'warning' | 'retry' | 'reset' }>
   | { type: 'delta'; content: string }
   | { type: 'usage'; inputTokens?: number; outputTokens?: number }
   | { type: 'tool_start'; id: string; name: string; summary: string; href?: string }
@@ -127,7 +127,7 @@ export async function* runAgentLoop(request: AgentLoopRequest): AsyncGenerator<A
         tools: openAiTools(request.tools),
         requireTools: request.requireTools !== false,
       })) {
-        if (event.type === 'classified' || event.type === 'route' || event.type === 'warning') {
+        if (event.type === 'classified' || event.type === 'route' || event.type === 'warning' || event.type === 'retry') {
           if (event.type === 'route') model = event.model;
           yield event;
         } else if (event.type === 'reset') {
