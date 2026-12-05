@@ -81,10 +81,11 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     tools: true,
   },
   {
-    id: 'groq-llama-33',
-    label: 'Groq · Llama 3.3 70B',
+    id: 'groq-qwen36-27b',
+    label: 'Groq · Qwen3.6 27B',
     provider: 'groq',
-    upstreamModel: 'llama-3.3-70b-versatile',
+    // llama-3.3-70b-versatile was shut down on Groq on Aug 16, 2026; Groq lists qwen3.6-27b as an alternative.
+    upstreamModel: 'qwen/qwen3.6-27b',
     description: 'Очень быстрый inference на Groq free tier.',
     contextWindow: 128_000,
     maxOutput: 8_192,

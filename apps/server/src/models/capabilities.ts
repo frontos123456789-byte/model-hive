@@ -21,7 +21,7 @@ const PROFILES: Record<string, CapabilityProfile> = {
   'or-gemma-4-31b': { reasoning: 76, code: 72, speed: 68, longContext: 84, vision: 10, toolReliability: 64, russian: 78 },
   'or-nemotron-35-lightning': { reasoning: 74, code: 78, speed: 86, longContext: 90, vision: 6, toolReliability: 60, russian: 68 },
   'or-gemma-4-26b': { reasoning: 70, code: 66, speed: 82, longContext: 78, vision: 8, toolReliability: 55, russian: 74 },
-  'groq-llama-33': { reasoning: 73, code: 74, speed: 96, longContext: 78, vision: 4, toolReliability: 84, russian: 80 },
+  'groq-qwen36-27b': { reasoning: 73, code: 74, speed: 96, longContext: 78, vision: 4, toolReliability: 84, russian: 80 },
   'groq-gpt-oss-120b': { reasoning: 89, code: 86, speed: 91, longContext: 83, vision: 6, toolReliability: 80, russian: 72 },
   'cerebras-qwen-32b': { reasoning: 84, code: 84, speed: 99, longContext: 81, vision: 4, toolReliability: 70, russian: 66 },
   'cerebras-llama-8b': { reasoning: 58, code: 56, speed: 100, longContext: 52, vision: 2, toolReliability: 20, russian: 62 },
