@@ -118,6 +118,16 @@ fly deploy
 curl https://<api-host>/api/health
 ```
 
+### API на Render (бесплатно) + Neon
+
+Бесплатный план Render не даёт постоянного диска: файлы стираются при каждом перезапуске и засыпании (через 15 минут без запросов). Поэтому при заданном `DATABASE_URL` сервер зеркалит весь `DATA_DIR` в таблицу `mh_files` в Postgres (например, бесплатный Neon): перед стартом восстанавливает файлы из базы, после записи (через ~1,5 с), раз в 15 с и при остановке сохраняет изменения. Если база задана, но недоступна, сервер не стартует, чтобы не начать с пустыми данными.
+
+1. Neon: создайте проект и скопируйте connection string (`postgresql://…?sslmode=require`).
+2. Render: New → Blueprint → этот репозиторий. `render.yaml` создаст сервис `model-hive-api` (Docker, free, Frankfurt). `SESSION_SECRET` генерируется сам. В форме вставьте `DATABASE_URL`, `ALLOWED_EMAILS`, `GOOGLE_CLIENT_ID/SECRET` и ключи провайдеров.
+3. Проверьте `https://<service>.onrender.com/api/health`, затем поменяйте `destination` первого rewrite в `vercel.json`.
+
+Первый запрос после засыпания ждёт около минуты, пока Render поднимет контейнер.
+
 ### Vercel
 
 1. `vercel.json` уже проксирует `/api/*` на `https://model-hive-api-2.fly.dev`. Менять нужно, только если API живёт на другом хосте: поправьте `destination` первого rewrite.

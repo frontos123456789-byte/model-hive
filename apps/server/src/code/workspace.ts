@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { notifyDataChanged } from '../lib/dataMirror.js';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { BranchFile } from '../types.js';
 
@@ -57,7 +58,7 @@ export class WorkspaceManager {
       const bytes = Buffer.byteLength(file.content, 'utf8');
       if (bytes > MAX_FILE_BYTES) throw new Error(`Файл слишком большой: ${file.path}`);
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, file.content, 'utf8');
+      await writeFile(target, file.content, 'utf8'); notifyDataChanged();
     }
   }
 
@@ -66,7 +67,7 @@ export class WorkspaceManager {
     const target = this.safeJoin(dir, relativePath);
     if (Buffer.byteLength(content, 'utf8') > MAX_FILE_BYTES) throw new Error('Файл слишком большой');
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, content, 'utf8');
+    await writeFile(target, content, 'utf8'); notifyDataChanged();
   }
 
   async readFile(projectId: string, branchId: string, relativePath: string): Promise<string> {
@@ -87,7 +88,7 @@ export class WorkspaceManager {
   }
 
   async removeBranch(projectId: string, branchId: string): Promise<void> {
-    await rm(this.branchDir(projectId, branchId), { recursive: true, force: true });
+    await rm(this.branchDir(projectId, branchId), { recursive: true, force: true }); notifyDataChanged();
   }
 }
 
