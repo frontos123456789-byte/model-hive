@@ -145,10 +145,11 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     tools: false,
   },
   {
-    id: 'google-gemini-25-flash',
-    label: 'Gemini 2.5 Flash',
+    id: 'google-gemini-38-flash',
+    label: 'Gemini 3.8 Flash',
     provider: 'google',
-    upstreamModel: 'gemini-2.5-flash',
+    // gemini-2.5-* answer 404 for new projects since the Dec 1, 2026 deprecation.
+    upstreamModel: 'gemini-3.8-flash',
     description: 'Длинный контекст, рассуждение и код в free tier.',
     contextWindow: 1_000_000,
     maxOutput: 32_768,
@@ -161,10 +162,10 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     tools: true,
   },
   {
-    id: 'google-gemini-25-lite',
-    label: 'Gemini 2.5 Flash Lite',
+    id: 'google-gemini-35-lite',
+    label: 'Gemini 3.5 Flash-Lite',
     provider: 'google',
-    upstreamModel: 'gemini-2.5-flash-lite',
+    upstreamModel: 'gemini-3.5-flash-lite',
     description: 'Быстрый и дешёвый по лимитам чат.',
     contextWindow: 1_000_000,
     maxOutput: 16_384,
