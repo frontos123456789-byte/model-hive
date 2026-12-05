@@ -292,7 +292,7 @@ export class ModelRouter {
 
       const started = Date.now();
       let finishSeen = false;
-      const toolParts = new Map<number, { id: string; name: string; arguments: string }>();
+      const toolParts = new Map<number, { id: string; name: string; arguments: string; extra?: Record<string, unknown> }>();
       try {
         for await (const event of provider.stream({
           model: chosen.model,
@@ -310,6 +310,7 @@ export class ModelRouter {
             if (event.tool.id) slot.id = event.tool.id;
             if (event.tool.name) slot.name += event.tool.name;
             if (event.tool.arguments) slot.arguments += event.tool.arguments;
+            if (event.tool.extra) slot.extra = event.tool.extra;
             toolParts.set(index, slot);
           } else if (event.type === 'delta') {
             if (event.content) {
@@ -337,6 +338,7 @@ export class ModelRouter {
             id: call.id || `call_${index}`,
             name: call.name.trim(),
             arguments: call.arguments || '{}',
+            ...(call.extra ? { extra: call.extra } : {}),
           }))
           .filter((call) => call.name);
         if (calls.length > 0) yield { type: 'tool_calls', calls };

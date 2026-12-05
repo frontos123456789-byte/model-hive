@@ -24,10 +24,23 @@ function toOpenAiMessage(message: LlmMessage): Record<string, unknown> {
         id: call.id,
         type: 'function',
         function: { name: call.name, arguments: call.arguments },
+        ...(call.extra ? { extra_content: call.extra } : {}),
       })),
     };
   }
   return { role: message.role, content: message.content };
+}
+
+/** Gemini's function declarations accept only an OpenAPI subset; drop keys it may reject. */
+export function stripForGemini(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripForGemini);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'additionalProperties' || key === '$schema') continue;
+    out[key] = stripForGemini(inner);
+  }
+  return out;
 }
 
 interface OpenAiChunk {
@@ -36,7 +49,12 @@ interface OpenAiChunk {
       content?: string | Array<{ type?: string; text?: string }>;
       reasoning?: string;
       reasoning_content?: string;
-      tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
+      tool_calls?: Array<{
+        index?: number;
+        id?: string;
+        function?: { name?: string; arguments?: string };
+        extra_content?: Record<string, unknown>;
+      }>;
     };
     finish_reason?: string | null;
     message?: { content?: string };
@@ -116,7 +134,9 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           stream: true,
           temperature: request.temperature,
           max_tokens: Math.min(request.maxTokens, request.model.maxOutput),
-          ...(request.tools && request.tools.length > 0 ? { tools: request.tools, tool_choice: 'auto' } : {}),
+          ...(request.tools && request.tools.length > 0
+            ? { tools: this.id === 'google' ? stripForGemini(request.tools) : request.tools, tool_choice: 'auto' }
+            : {}),
         }),
         signal: controller.signal,
       });
@@ -126,9 +146,14 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         let providerMessage = '';
         let providerCode: string | undefined;
         try {
-          const parsed = JSON.parse(raw) as { error?: { message?: string; code?: string | number; type?: string } };
-          providerMessage = parsed.error?.message ?? '';
-          providerCode = parsed.error?.code?.toString() ?? parsed.error?.type;
+          // Google answers with an array: [{ "error": { ... } }].
+          const json = JSON.parse(raw) as unknown;
+          const parsed = (Array.isArray(json) ? json[0] : json) as {
+            error?: { message?: string; code?: string | number; type?: string; status?: string };
+          } | null;
+          providerMessage = parsed?.error?.message ?? '';
+          providerCode = parsed?.error?.status ?? parsed?.error?.code?.toString() ?? parsed?.error?.type;
+          if (!providerMessage) providerMessage = raw.replace(/s+/g, ' ').slice(0, 240);
         } catch {
           providerMessage = raw.replace(/\s+/g, ' ').slice(0, 240);
         }
@@ -228,6 +253,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
                       id: call.id,
                       name: call.function?.name,
                       arguments: call.function?.arguments,
+                      extra: call.extra_content,
                     },
                   };
                 }

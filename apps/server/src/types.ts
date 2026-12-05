@@ -354,13 +354,16 @@ export interface ProviderStreamEvent {
   reasoning?: string;
   usage?: { inputTokens?: number; outputTokens?: number };
   finishReason?: string;
-  tool?: { index: number; id?: string; name?: string; arguments?: string };
+  /** extra: provider data to echo back with the call (Gemini 3 thought signatures). */
+  tool?: { index: number; id?: string; name?: string; arguments?: string; extra?: Record<string, unknown> };
 }
 
 export interface LlmToolCall {
   id: string;
   name: string;
   arguments: string;
+  /** Sent back unchanged as extra_content (Gemini 3 requires its thought_signature). */
+  extra?: Record<string, unknown>;
 }
 
 export interface LlmMessage {
