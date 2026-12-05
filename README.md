@@ -86,9 +86,9 @@ npm start
 | | URL |
 |---|---|
 | Веб (Vercel) | https://model-hive.vercel.app |
-| API (Fly.io, fra) | https://model-hive-api-2.fly.dev (`/api/health`) |
+| API (Render free, Frankfurt; данные в Neon Postgres) | https://model-hive-api.onrender.com (`/api/health`) |
 
-С декабря 2026 API живёт в приложении `model-hive-api-2`: доступ к аккаунту Fly со старым приложением `model-hive` потерян. Данные старого тома (профили, чаты, проекты) не перенесены.
+С 5 декабря 2026 API работает на Render (см. «API на Render» ниже): у аккаунта Fly с `model-hive-api-2` закончился триал. Данные с тома Fly не перенесены.
 | Репозиторий | https://github.com/frontos123456789-byte/model-hive (private) |
 
 Проверено на живом URL: health через rewrite, SPA-fallback, `401` без сессии, dev-вход `403`, cross-origin PATCH `403`, SSE через Vercel без буферизации (`/api/health/stream`: 5 событий с интервалом ~1000 мс, как и напрямую).
@@ -118,9 +118,19 @@ fly deploy
 curl https://<api-host>/api/health
 ```
 
+### API на Render (бесплатно) + Neon
+
+Бесплатный план Render не даёт постоянного диска: файлы стираются при каждом перезапуске и засыпании (через 15 минут без запросов). Поэтому при заданном `DATABASE_URL` сервер зеркалит весь `DATA_DIR` в таблицу `mh_files` в Postgres (например, бесплатный Neon): перед стартом восстанавливает файлы из базы, после записи (через ~1,5 с), раз в 15 с и при остановке сохраняет изменения. Если база задана, но недоступна, сервер не стартует, чтобы не начать с пустыми данными.
+
+1. Neon: создайте проект и скопируйте connection string (`postgresql://…?sslmode=require`).
+2. Render: New → Blueprint → этот репозиторий. `render.yaml` создаст сервис `model-hive-api` (Docker, free, Frankfurt). `SESSION_SECRET` генерируется сам. В форме вставьте `DATABASE_URL`, `ALLOWED_EMAILS`, `GOOGLE_CLIENT_ID/SECRET` и ключи провайдеров.
+3. Проверьте `https://<service>.onrender.com/api/health`, затем поменяйте `destination` первого rewrite в `vercel.json`.
+
+Первый запрос после засыпания ждёт около минуты, пока Render поднимет контейнер.
+
 ### Vercel
 
-1. `vercel.json` уже проксирует `/api/*` на `https://model-hive-api-2.fly.dev`. Менять нужно, только если API живёт на другом хосте: поправьте `destination` первого rewrite.
+1. `vercel.json` уже проксирует `/api/*` на `https://model-hive-api.onrender.com`. Менять нужно, только если API живёт на другом хосте: поправьте `destination` первого rewrite.
 2. Импортируйте репозиторий, Root Directory — корень репо (npm workspaces). Build/output/install уже заданы в `vercel.json`.
 3. Переменные окружения на Vercel **не нужны**: фронтенд не содержит ключей.
 4. Google OAuth redirect URI: `https://<vercel-url>/api/auth/google/callback`.

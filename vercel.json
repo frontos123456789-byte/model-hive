@@ -5,7 +5,7 @@
   "outputDirectory": "apps/web/dist",
   "framework": null,
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://model-hive-api-2.fly.dev/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://model-hive-api.onrender.com/api/:path*" },
     { "source": "/((?!api/|assets/|icons/|sw\\.js$|manifest\\.webmanifest$|favicon\\.ico$|favicon-32\\.png$|apple-touch-icon\\.png$|robots\\.txt$).*)", "destination": "/index.html" }
   ],
   "headers": [

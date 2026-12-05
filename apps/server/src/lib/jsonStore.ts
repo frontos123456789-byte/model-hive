@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { notifyDataChanged } from './dataMirror.js';
 
 /**
  * Small JSON document store with serialized, atomic writes. It is deliberately
@@ -36,6 +37,7 @@ export class JsonStore<T> {
     const tmp = `${this.filePath}.${process.pid}.tmp`;
     await writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
     await rename(tmp, this.filePath);
+    notifyDataChanged();
   }
 
   async read(): Promise<T> {
@@ -68,4 +70,5 @@ export async function writeJsonAtomic(filePath: string, value: unknown): Promise
   const tmp = `${filePath}.${process.pid}.tmp`;
   await writeFile(tmp, JSON.stringify(value, null, 2), 'utf8');
   await rename(tmp, filePath);
+  notifyDataChanged();
 }

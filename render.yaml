@@ -1,0 +1,60 @@
+# Render Blueprint for the API (free plan). The web SPA stays on Vercel.
+# Render's free disk is wiped on every restart and spin-down, so DATA_DIR is
+# mirrored into Postgres (DATABASE_URL, e.g. a free Neon database): files are
+# restored before start and saved shortly after each write.
+# Secrets are entered in the Render dashboard (sync: false), never in this file.
+services:
+  - type: web
+    name: model-hive-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "8787"
+      - key: DATA_DIR
+        value: /data
+      - key: SERVE_WEB
+        value: "false"
+      - key: SANDBOX_MODE
+        value: "off"
+      - key: DEV_AUTH
+        value: "false"
+      - key: MOCK_PROVIDER
+        value: "false"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: APP_URL
+        value: https://model-hive.vercel.app
+      - key: WEB_ORIGIN
+        value: https://model-hive.vercel.app
+      - key: OPENROUTER_SITE_URL
+        value: https://model-hive.vercel.app
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: ALLOWED_EMAILS
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CEREBRAS_API_KEY
+        sync: false
+      - key: GOOGLE_AI_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: BRAVE_SEARCH_API_KEY
+        sync: false
